@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Agente</string>
+    <string name="accessibility_service_description">Permite observar, por uma sessão aprovada por você, apenas o aplicativo escolhido. A leitura pontual é mascarada localmente e suspensa em campos ou telas sensíveis; nenhum conteúdo é enviado automaticamente ao provedor. Revogue o serviço nas Configurações do Android.</string>
+    <string name="overlay_notification_channel">Sessão do agente</string>
+    <string name="overlay_notification_channel_description">Indica quando uma sessão do agente está ativa.</string>
+    <string name="overlay_notification_title">Sessão do agente ativa</string>
+    <string name="overlay_notification_text">O indicador está visível. Toque para encerrar a sessão.</string>
+    <string name="overlay_notification_stop">Encerrar sessão</string>
+    <string name="overlay_state_analyzing">Agente analisando</string>
+    <string name="overlay_state_executing">Agente executando</string>
+    <string name="overlay_state_awaiting">Aguardando sua confirmação</string>
+    <string name="overlay_state_paused">Agente pausado</string>
+    <string name="overlay_state_cancelled">Tarefa cancelada</string>
+    <string name="overlay_state_done">Tarefa concluída</string>
+    <string name="overlay_state_reevaluation">Reavaliando próximo lote</string>
+    <string name="overlay_control_pause">Pausar</string>
+    <string name="overlay_control_stop">Parar</string>
+    <string name="overlay_control_cancel">Cancelar</string>
+    <string name="overlay_control_pause_description">Pausar a sessão e preservar a fila</string>
+    <string name="overlay_control_stop_description">Parar o passo atual agora</string>
+    <string name="overlay_control_cancel_description">Cancelar a tarefa e descartar os passos pendentes</string>
+    <string name="overlay_control_unavailable">Controle indisponível no momento</string>
+</resources>

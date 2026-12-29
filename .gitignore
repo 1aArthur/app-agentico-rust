@@ -1,0 +1,12 @@
+# Android / Gradle (shell)
+local.properties
+android/local.properties
+.gradle/
+android/.gradle/
+build/
+android/app/build/
+android/app/src/main/jniLibs/*/libagent_3d.so
+android/app/src/main/jniLibs/*/libc++_shared.so
+
+# Rust
+target/

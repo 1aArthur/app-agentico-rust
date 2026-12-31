@@ -135,5 +135,14 @@ object SpecConstants {
         "hardening-advisor",
         "red-team-tabletop",
         "supply-chain-guard",
+        // Vision & Real-Time Multimodal (6)
+        "vision-image-analyzer",
+        "realtime-camera-reader",
+        "realtime-ocr-extractor",
+        "ui-screenshot-auditor",
+        "chart-diagram-reader",
+        "document-visual-summary",
+        "screen-share-reader",
+        "agentic-screen-copilot",
     )
 }

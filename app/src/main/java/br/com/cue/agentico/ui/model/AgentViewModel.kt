@@ -1,19 +1,32 @@
 package br.com.cue.agentico.ui.model
 
 import android.app.Application
+import android.net.Uri
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import br.com.cue.agentico.ActionExecutionResult
+import br.com.cue.agentico.AgentAccessibilityBridge
 import br.com.cue.agentico.AgentControlBridge
 import br.com.cue.agentico.AgentObservationSession
 import br.com.cue.agentico.OverlayService
+import br.com.cue.agentico.ScreenShareBridge
+import br.com.cue.agentico.ScreenShareSnapshot
+import br.com.cue.agentico.ScreenShareVisionService
 import br.com.cue.agentico.core.ActionPreview
 import br.com.cue.agentico.core.ActionRequest
+import br.com.cue.agentico.core.ActionRiskLevel
+import br.com.cue.agentico.core.AgentActionType
+import br.com.cue.agentico.core.AgenticExecutionRecord
+import br.com.cue.agentico.core.AgenticPlanParser
 import br.com.cue.agentico.core.ApprovalLevel
 import br.com.cue.agentico.core.ApprovalPolicy
 import br.com.cue.agentico.core.ApprovalScope
 import br.com.cue.agentico.core.AssistantDisplayMode
 import br.com.cue.agentico.core.AssistantVisualState
+import br.com.cue.agentico.core.GroundedScreenSnapshot
+import br.com.cue.agentico.core.ProposedAgentAction
+import br.com.cue.agentico.core.UiElementSnapshot
 import br.com.cue.agentico.core.BatchEvent
 import br.com.cue.agentico.core.BatchSize
 import br.com.cue.agentico.core.BatchTracker
@@ -29,7 +42,16 @@ import br.com.cue.agentico.core.GestureEvent
 import br.com.cue.agentico.core.GestureOutcome
 import br.com.cue.agentico.core.GesturePolicy
 import br.com.cue.agentico.core.GestureOption
+import br.com.cue.agentico.core.ImageAttachment
 import br.com.cue.agentico.core.MessageRole
+import br.com.cue.agentico.core.ModelPrecisionConfig
+import br.com.cue.agentico.core.PrecisionPreset
+import br.com.cue.agentico.core.StudioConsoleEntry
+import br.com.cue.agentico.core.StudioEntryKind
+import br.com.cue.agentico.core.StudioFileItem
+import br.com.cue.agentico.core.StudioSystemPromptBuilder
+import br.com.cue.agentico.core.StudioToolParser
+import br.com.cue.agentico.core.VisionAttachmentPolicy
 import br.com.cue.agentico.core.OverlayEvent
 import br.com.cue.agentico.core.OverlayMachine
 import br.com.cue.agentico.core.OverlayState
@@ -38,12 +60,19 @@ import br.com.cue.agentico.core.ProviderPolicy
 import br.com.cue.agentico.core.ReasoningLevel
 import br.com.cue.agentico.core.ReasoningPolicy
 import br.com.cue.agentico.core.ReasoningResolution
+import br.com.cue.agentico.core.ScreenAnalysisMode
+import br.com.cue.agentico.core.ScreenPromptBuilder
+import br.com.cue.agentico.core.ScreenQualityPreset
+import br.com.cue.agentico.core.ScreenReadingInsight
 import br.com.cue.agentico.core.SensitivePolicy
 import br.com.cue.agentico.core.SensitiveSignal
 import br.com.cue.agentico.core.SkillCatalog
 import br.com.cue.agentico.core.SkillCategory
 import br.com.cue.agentico.core.SkillManifest
 import br.com.cue.agentico.core.TimingMode
+import br.com.cue.agentico.system.AgentStudioRuntime
+import br.com.cue.agentico.system.ImageAttachmentEncoder
+import br.com.cue.agentico.system.ImageEncodeResult
 import br.com.cue.agentico.system.OpenAiCompatibleClient
 import br.com.cue.agentico.system.PermissionSnapshot
 import br.com.cue.agentico.system.PersistedPreferences
@@ -105,11 +134,46 @@ data class AgentUiState(
     val permissions: PermissionSnapshot = PermissionSnapshot(overlayGranted = false, accessibilityEnabled = false),
     val diagnostics: DiagnosticSummary? = null,
     val statusBanner: String? = null,
-    // Estado do Assistente Flutuante
+    // Estado do Assistente Flutuante & Visão Multimodal
     val assistantConfig: FloatingAssistantConfig = FloatingAssistantConfig(),
     val messages: List<ChatMessage> = emptyList(),
+    val pendingAttachments: List<ImageAttachment> = emptyList(),
+    val isEncodingImage: Boolean = false,
+    val liveVisionAutoEnabled: Boolean = false,
+    val liveVisionIntervalSec: Int = 5,
+    val liveVisionSpeakReplies: Boolean = false,
+    val screenShareSnapshot: ScreenShareSnapshot = ScreenShareSnapshot(),
+    val screenShareAutoEnabled: Boolean = false,
+    val includeAppContextInScreenRead: Boolean = true,
+    val screenAnalysisMode: ScreenAnalysisMode = ScreenAnalysisMode.COPILOT,
+    val screenQualityPreset: ScreenQualityPreset = ScreenQualityPreset.SHARP,
+    val screenSkipUnchanged: Boolean = true,
+    val screenCustomQuestion: String = "",
+    val screenReadingHistory: List<String> = emptyList(),
+    val latestScreenInsight: ScreenReadingInsight? = null,
+    val agenticGoal: String = "",
+    val fuseAccessibilityTree: Boolean = true,
+    val autoVerifyAfterAction: Boolean = true,
+    val accessibilityConnected: Boolean = false,
+    val lastGroundedSnapshot: GroundedScreenSnapshot? = null,
+    val pendingProposedAction: ProposedAgentAction? = null,
+    val actionHistory: List<AgenticExecutionRecord> = emptyList(),
+    val latestLiveVisionText: String? = null,
     val voiceSnapshot: VoiceUiSnapshot = VoiceUiSnapshot(),
     val isGenerating: Boolean = false,
+    // Mini Studio do Agente (oculto sob demanda — terminal, precisão e ambiente sandboxed)
+    val studioOpen: Boolean = false,
+    val precisionConfig: ModelPrecisionConfig = ModelPrecisionConfig(),
+    val studioConsoleEntries: List<StudioConsoleEntry> = listOf(
+        StudioConsoleEntry(
+            id = "boot-studio",
+            kind = StudioEntryKind.SYSTEM,
+            title = "Ambiente sandboxed pronto",
+            body = "Ferramentas reais tipadas em filesDir/agent_workspace (sem shell OS livre). Digite 'help' para listar.",
+        ),
+    ),
+    val studioFiles: List<StudioFileItem> = emptyList(),
+    val studioScratchpad: Map<String, String> = emptyMap(),
 ) {
     val sensitiveScreen: Boolean get() = SensitivePolicy.assess(sensitiveSignals.toList()).suspended
 
@@ -143,6 +207,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefsRepo = PreferencesRepository(application)
     private val providerClient = OpenAiCompatibleClient()
+    private val studioRuntime = AgentStudioRuntime(application)
     private val voiceController: VoiceController
 
     init {
@@ -181,6 +246,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 customEndpointValid = endpointValid,
                 customEndpointStatus = endpointStatus,
                 skills = initialSkills,
+                precisionConfig = saved.precisionConfig.normalized(),
                 assistantConfig = it.assistantConfig.copy(
                     modelId = saved.modelId,
                     borderWidthDp = saved.borderWidthDp,
@@ -228,6 +294,166 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         refreshSystemState()
         observeControlBridge()
         observeVoiceSnapshot()
+        observeScreenShareBridge()
+    }
+
+    private fun observeScreenShareBridge() {
+        viewModelScope.launch {
+            ScreenShareBridge.state.collect { snap ->
+                _uiState.update { current ->
+                    current.copy(
+                        screenShareSnapshot = snap,
+                        screenShareAutoEnabled = if (snap.active) current.screenShareAutoEnabled else false,
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            AgentAccessibilityBridge.connected.collect { connected ->
+                _uiState.update { it.copy(accessibilityConnected = connected) }
+            }
+        }
+        viewModelScope.launch {
+            AgentAccessibilityBridge.lastSnapshot.collect { snap ->
+                if (snap != null) {
+                    _uiState.update { it.copy(lastGroundedSnapshot = snap) }
+                }
+            }
+        }
+        refreshStudioWorkspace()
+    }
+
+    // --- Mini Studio do Agente (Terminal, Precisão e Ambiente) ---
+
+    fun setStudioOpen(open: Boolean) {
+        if (open) refreshStudioWorkspace()
+        _uiState.update { it.copy(studioOpen = open) }
+    }
+
+    fun applyPrecisionPreset(preset: PrecisionPreset) {
+        _uiState.update {
+            it.copy(
+                precisionConfig = it.precisionConfig.copy(
+                    temperature = preset.temperature,
+                    topP = preset.topP,
+                ).normalized(),
+                statusBanner = "Precisão do modelo: ${preset.labelPt} (temp ${preset.temperature}).",
+            )
+        }
+        persistPreferences()
+    }
+
+    fun updatePrecisionConfig(transform: (ModelPrecisionConfig) -> ModelPrecisionConfig) {
+        _uiState.update {
+            it.copy(precisionConfig = transform(it.precisionConfig).normalized())
+        }
+        persistPreferences()
+    }
+
+    fun refreshStudioWorkspace() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val files = studioRuntime.listWorkspaceFiles()
+            val scratch = studioRuntime.listScratchpad()
+            _uiState.update { it.copy(studioFiles = files, studioScratchpad = scratch) }
+        }
+    }
+
+    fun clearStudioConsole() {
+        _uiState.update {
+            it.copy(
+                studioConsoleEntries = listOf(
+                    StudioConsoleEntry(
+                        id = UUID.randomUUID().toString(),
+                        kind = StudioEntryKind.SYSTEM,
+                        title = "Console limpo",
+                        body = "Ambiente sandboxed ativo. Digite 'help' para comandos.",
+                    ),
+                ),
+            )
+        }
+    }
+
+    fun executeStudioCommand(rawInput: String) {
+        val parsed = StudioToolParser.parseUserInput(rawInput) ?: return
+        if (parsed.toolName == "clear") {
+            clearStudioConsole()
+            return
+        }
+        appendStudioEntry(
+            StudioConsoleEntry(
+                id = UUID.randomUUID().toString(),
+                kind = StudioEntryKind.COMMAND,
+                title = "$ ${parsed.rawLine}",
+                body = "",
+            ),
+        )
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val res = studioRuntime.execute(parsed.toolName, parsed.argument)
+            appendStudioEntry(
+                StudioConsoleEntry(
+                    id = UUID.randomUUID().toString(),
+                    kind = if (res.ok) StudioEntryKind.RESULT else StudioEntryKind.ERROR,
+                    title = if (res.ok) "OK · ${res.toolName}" else "ERRO · ${res.toolName}",
+                    body = res.output,
+                    durationMs = res.durationMs,
+                ),
+            )
+            refreshStudioWorkspace()
+        }
+    }
+
+    fun createStudioFile(name: String, content: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val res = studioRuntime.writeWorkspaceFile(name, content)
+            res.fold(
+                onSuccess = { msg ->
+                    appendStudioEntry(
+                        StudioConsoleEntry(
+                            id = UUID.randomUUID().toString(),
+                            kind = StudioEntryKind.RESULT,
+                            title = "Workspace atualizado",
+                            body = msg,
+                        ),
+                    )
+                    refreshStudioWorkspace()
+                },
+                onFailure = { err ->
+                    appendStudioEntry(
+                        StudioConsoleEntry(
+                            id = UUID.randomUUID().toString(),
+                            kind = StudioEntryKind.ERROR,
+                            title = "Falha ao salvar",
+                            body = err.message ?: "Erro ao salvar arquivo.",
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    fun deleteStudioFile(name: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val res = studioRuntime.deleteWorkspaceFile(name)
+            res.onSuccess { refreshStudioWorkspace() }
+            appendStudioEntry(
+                StudioConsoleEntry(
+                    id = UUID.randomUUID().toString(),
+                    kind = if (res.isSuccess) StudioEntryKind.RESULT else StudioEntryKind.ERROR,
+                    title = if (res.isSuccess) "Arquivo removido" else "Erro ao remover",
+                    body = res.getOrElse { it.message ?: "Falha ao remover." },
+                ),
+            )
+        }
+    }
+
+    fun readStudioFileIntoConsole(name: String) {
+        executeStudioCommand("ws_read $name")
+    }
+
+    private fun appendStudioEntry(entry: StudioConsoleEntry) {
+        _uiState.update {
+            it.copy(studioConsoleEntries = (it.studioConsoleEntries + entry).takeLast(60))
+        }
     }
 
     private fun persistPreferences() {
@@ -251,6 +477,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 ttsVolume = s.assistantConfig.ttsVolume,
                 ttsLanguageTag = s.assistantConfig.ttsLanguageTag,
                 disabledSkillIds = disabledIds,
+                precisionConfig = s.precisionConfig.normalized(),
             ),
         )
     }
@@ -345,10 +572,14 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onObservationSuspended(reasonCode: String) {
         stopAssistantGeneration()
+        ScreenShareVisionService.stop(getApplication())
         _uiState.update {
             it.copy(
                 sensitiveSignals = it.sensitiveSignals + SensitiveSignal.UNCERTAIN,
                 overlayServiceRunning = false,
+                liveVisionAutoEnabled = false,
+                screenShareAutoEnabled = false,
+                pendingProposedAction = null,
                 assistantConfig = it.assistantConfig.copy(visualState = AssistantVisualState.PAUSED),
                 statusBanner = "Observação suspensa (fail-closed): $reasonCode",
             )
@@ -474,12 +705,459 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun sendAssistantMessage(rawText: String, speakReply: Boolean = false) {
-        val text = rawText.trim()
-        if (text.isEmpty()) return
+    // --- Visão Multimodal & Leitura em Tempo Real ---
+
+    fun attachImageFromUri(uri: Uri) {
         val current = _uiState.value
         if (current.sensitiveScreen) {
+            _uiState.update { it.copy(statusBanner = "Anexo de imagem bloqueado em tela sensível.") }
+            return
+        }
+        if (!VisionAttachmentPolicy.canAttach(current.pendingAttachments.size)) {
+            _uiState.update {
+                it.copy(statusBanner = "Limite de ${VisionAttachmentPolicy.MAX_IMAGES_PER_MESSAGE} imagens por mensagem atingido.")
+            }
+            return
+        }
+        _uiState.update { it.copy(isEncodingImage = true, statusBanner = "Preparando imagem...") }
+        viewModelScope.launch {
+            val result = ImageAttachmentEncoder.encodeFromUri(
+                context = getApplication(),
+                uri = uri,
+                label = "Imagem ${_uiState.value.pendingAttachments.size + 1}",
+            )
+            when (result) {
+                is ImageEncodeResult.Success -> _uiState.update {
+                    val nextList = if (VisionAttachmentPolicy.canAttach(it.pendingAttachments.size)) {
+                        it.pendingAttachments + result.attachment
+                    } else {
+                        it.pendingAttachments
+                    }
+                    it.copy(
+                        pendingAttachments = nextList,
+                        isEncodingImage = false,
+                        statusBanner = if (it.provider.supportsVision) {
+                            "Imagem anexada (${result.attachment.widthPx}×${result.attachment.heightPx} · ${result.attachment.sizeKbLabel()})."
+                        } else {
+                            "Imagem anexada, mas ${it.provider.label} não lê imagens — troque em Config."
+                        },
+                    )
+                }
+                is ImageEncodeResult.Failure -> _uiState.update {
+                    it.copy(isEncodingImage = false, statusBanner = result.messagePt)
+                }
+            }
+        }
+    }
+
+    fun removePendingAttachment(id: String) {
+        _uiState.update {
+            it.copy(pendingAttachments = it.pendingAttachments.filterNot { item -> item.id == id })
+        }
+    }
+
+    fun clearPendingAttachments() {
+        _uiState.update { it.copy(pendingAttachments = emptyList()) }
+    }
+
+    fun setLiveVisionAutoEnabled(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                liveVisionAutoEnabled = enabled && !it.sensitiveScreen && it.provider.supportsVision,
+                statusBanner = if (enabled) {
+                    "Leitura visual em tempo real ativa (${it.liveVisionIntervalSec}s)."
+                } else {
+                    "Leitura visual ao vivo pausada."
+                },
+            )
+        }
+    }
+
+    fun setLiveVisionIntervalSec(seconds: Int) {
+        _uiState.update {
+            it.copy(
+                liveVisionIntervalSec = seconds.coerceIn(0, 30),
+                liveVisionAutoEnabled = if (seconds <= 0) false else it.liveVisionAutoEnabled,
+            )
+        }
+    }
+
+    fun setLiveVisionSpeakReplies(enabled: Boolean) {
+        _uiState.update { it.copy(liveVisionSpeakReplies = enabled) }
+    }
+
+    fun setScreenShareAutoEnabled(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                screenShareAutoEnabled = enabled && it.screenShareSnapshot.active && !it.sensitiveScreen && it.provider.supportsVision,
+                statusBanner = if (enabled) {
+                    "Leitura contínua da tela compartilhada ativa (${it.liveVisionIntervalSec}s)."
+                } else {
+                    "Leitura contínua da tela pausada."
+                },
+            )
+        }
+    }
+
+    fun setIncludeAppContextInScreenRead(enabled: Boolean) {
+        _uiState.update { it.copy(includeAppContextInScreenRead = enabled) }
+    }
+
+    fun setScreenAnalysisMode(mode: ScreenAnalysisMode) {
+        _uiState.update {
+            it.copy(
+                screenAnalysisMode = mode,
+                statusBanner = "Modo de leitura da tela: ${mode.labelPt} (${mode.shortHintPt}).",
+            )
+        }
+    }
+
+    fun setScreenQualityPreset(preset: ScreenQualityPreset) {
+        ScreenShareBridge.setQualityPreset(preset)
+        _uiState.update {
+            it.copy(
+                screenQualityPreset = preset,
+                statusBanner = "Nitidez da captura ajustada para ${preset.labelPt}.",
+            )
+        }
+    }
+
+    fun setScreenSkipUnchanged(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                screenSkipUnchanged = enabled,
+                statusBanner = if (enabled) {
+                    "Economia de tokens ativa: telas iguais serão puladas no automático."
+                } else {
+                    "Análise contínua enviará todos os quadros do intervalo."
+                },
+            )
+        }
+    }
+
+    fun updateScreenCustomQuestion(question: String) {
+        _uiState.update { it.copy(screenCustomQuestion = question.take(400)) }
+    }
+
+    fun stopScreenShare() {
+        ScreenShareVisionService.stop(getApplication())
+        _uiState.update {
+            it.copy(
+                screenShareAutoEnabled = false,
+                screenReadingHistory = emptyList(),
+                statusBanner = "Compartilhamento de tela encerrado.",
+            )
+        }
+    }
+
+    fun updateAgenticGoal(goal: String) {
+        _uiState.update { it.copy(agenticGoal = goal.take(240)) }
+    }
+
+    fun setFuseAccessibilityTree(enabled: Boolean) {
+        _uiState.update { it.copy(fuseAccessibilityTree = enabled) }
+    }
+
+    fun setAutoVerifyAfterAction(enabled: Boolean) {
+        _uiState.update { it.copy(autoVerifyAfterAction = enabled) }
+    }
+
+    fun refreshGroundedElements() {
+        val snap = AgentAccessibilityBridge.readGroundedSnapshot(allowWithoutSession = true)
+        if (snap == null) {
+            _uiState.update {
+                it.copy(
+                    statusBanner = if (it.accessibilityConnected) {
+                        "Janela ativa indisponível no momento."
+                    } else {
+                        "Ative o Serviço de Acessibilidade para mapear elementos clicáveis."
+                    },
+                )
+            }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                lastGroundedSnapshot = snap,
+                statusBanner = if (snap.sensitiveBlocked) {
+                    snap.suspensionReason ?: "Leitura bloqueada em tela sensível."
+                } else {
+                    "Tela mapeada: ${snap.clickableCount} clicáveis · ${snap.elements.size} elementos seguros."
+                },
+            )
+        }
+    }
+
+    fun dismissProposedAction() {
+        _uiState.update {
+            it.copy(
+                pendingProposedAction = null,
+                assistantConfig = if (it.assistantConfig.visualState == AssistantVisualState.WAITING_APPROVAL) {
+                    it.assistantConfig.copy(visualState = AssistantVisualState.IDLE)
+                } else {
+                    it.assistantConfig
+                },
+                statusBanner = "Ação proposta recusada pelo usuário.",
+            )
+        }
+    }
+
+    fun performQuickElementAction(element: UiElementSnapshot) {
+        val pkg = _uiState.value.lastGroundedSnapshot?.packageName
+        val (risk, reason) = br.com.cue.agentico.core.ActionSafetyGate.classify(
+            type = AgentActionType.CLICK_ELEMENT,
+            targetLabel = element.label,
+            targetPackage = pkg,
+            elementBlocked = element.isSensitiveBlocked,
+        )
+        val proposal = ProposedAgentAction(
+            id = UUID.randomUUID().toString(),
+            type = AgentActionType.CLICK_ELEMENT,
+            targetElementId = element.id,
+            targetLabel = element.label,
+            normX = element.bounds.centerX,
+            normY = element.bounds.centerY,
+            rationalePt = "Clique direto solicitado pelo usuário no elemento mapeado.",
+            expectedOutcomePt = "Ativar «${element.label}» na tela atual.",
+            confidence = 1.0f,
+            groundedInTree = true,
+            riskLevel = risk,
+            riskReasonPt = reason,
+            targetPackage = pkg,
+        )
+        _uiState.update {
+            it.copy(
+                pendingProposedAction = proposal,
+                assistantConfig = it.assistantConfig.copy(visualState = AssistantVisualState.WAITING_APPROVAL),
+                statusBanner = "Pronto para executar «${element.label}» — confirme abaixo.",
+            )
+        }
+    }
+
+    fun approveAndExecuteProposedAction() {
+        val action = _uiState.value.pendingProposedAction ?: return
+        if (action.riskLevel == ActionRiskLevel.BLOCKED_SENSITIVE) {
+            _uiState.update {
+                it.copy(
+                    statusBanner = action.riskReasonPt ?: "Ação bloqueada por segurança.",
+                    pendingProposedAction = null,
+                )
+            }
+            return
+        }
+        if (_uiState.value.sensitiveScreen) {
+            _uiState.update {
+                it.copy(
+                    statusBanner = "Execução bloqueada em tela sensível (fail-closed).",
+                    pendingProposedAction = null,
+                )
+            }
+            return
+        }
+
+        val beforePkg = _uiState.value.lastGroundedSnapshot?.packageName
+        val beforeCount = _uiState.value.lastGroundedSnapshot?.elements?.size ?: 0
+        val beforeLabels = _uiState.value.lastGroundedSnapshot?.elements?.map { it.label }?.toSet().orEmpty()
+        val result = AgentAccessibilityBridge.executeApprovedAction(action = action, allowGestureFallback = true)
+        val recordId = UUID.randomUUID().toString()
+        val stepNo = _uiState.value.actionHistory.size + 1
+
+        val record = when (result) {
+            is ActionExecutionResult.Success -> AgenticExecutionRecord(
+                id = recordId,
+                stepNumber = stepNo,
+                actionLabel = action.type.labelPt,
+                targetLabel = action.targetLabel,
+                method = result.method,
+                succeeded = true,
+                detailPt = result.detailPt,
+            )
+            is ActionExecutionResult.BlockedSensitive -> AgenticExecutionRecord(
+                id = recordId,
+                stepNumber = stepNo,
+                actionLabel = action.type.labelPt,
+                targetLabel = action.targetLabel,
+                method = "bloqueado",
+                succeeded = false,
+                detailPt = result.reasonPt,
+            )
+            is ActionExecutionResult.TargetNotFound -> AgenticExecutionRecord(
+                id = recordId,
+                stepNumber = stepNo,
+                actionLabel = action.type.labelPt,
+                targetLabel = action.targetLabel,
+                method = "não localizado",
+                succeeded = false,
+                detailPt = result.reasonPt,
+            )
+            is ActionExecutionResult.Unavailable -> AgenticExecutionRecord(
+                id = recordId,
+                stepNumber = stepNo,
+                actionLabel = action.type.labelPt,
+                targetLabel = action.targetLabel,
+                method = "indisponível",
+                succeeded = false,
+                detailPt = result.reasonPt,
+            )
+        }
+
+        _uiState.update {
+            it.copy(
+                pendingProposedAction = null,
+                actionHistory = (listOf(record) + it.actionHistory).take(12),
+                assistantConfig = it.assistantConfig.copy(
+                    visualState = if (record.succeeded) AssistantVisualState.EXECUTING else AssistantVisualState.ERROR,
+                ),
+                statusBanner = record.detailPt,
+            )
+        }
+
+        if (record.succeeded && _uiState.value.autoVerifyAfterAction &&
+            action.type != AgentActionType.DONE && action.type != AgentActionType.WAIT
+        ) {
+            viewModelScope.launch {
+                delay(850L)
+                val afterSnap = AgentAccessibilityBridge.readGroundedSnapshot(allowWithoutSession = true)
+                val changed = afterSnap != null && (
+                    afterSnap.packageName != beforePkg ||
+                        afterSnap.elements.size != beforeCount ||
+                        afterSnap.elements.map { it.label }.toSet() != beforeLabels
+                    )
+                _uiState.update { state ->
+                    val updatedLog = state.actionHistory.map { item ->
+                        if (item.id == recordId) item.copy(verifiedPostStep = changed) else item
+                    }
+                    state.copy(
+                        lastGroundedSnapshot = afterSnap ?: state.lastGroundedSnapshot,
+                        actionHistory = updatedLog,
+                        assistantConfig = state.assistantConfig.copy(visualState = AssistantVisualState.COMPLETED),
+                        statusBanner = if (changed) {
+                            "Ação verificada: a tela mudou conforme esperado."
+                        } else {
+                            "Ação enviada (sem mudança detectada na árvore — releia a tela)."
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    fun analyzeScreenFrame(
+        frame: ImageAttachment,
+        changePercent: Float?,
+        speakReply: Boolean,
+        customQuestionOverride: String? = null,
+    ) {
+        val state = _uiState.value
+        val activeSkill = state.activeSkillForAssistant
+        val effectiveQuestion = customQuestionOverride ?: state.screenCustomQuestion
+        val groundedSnap = if (state.fuseAccessibilityTree && state.accessibilityConnected) {
+            AgentAccessibilityBridge.readGroundedSnapshot(allowWithoutSession = true)?.also { snap ->
+                _uiState.update { it.copy(lastGroundedSnapshot = snap) }
+            }
+        } else {
+            state.lastGroundedSnapshot
+        }
+        val groundedBlock = if (state.fuseAccessibilityTree) {
+            groundedSnap?.toPromptBlock().orEmpty()
+        } else {
+            ""
+        }
+        val appContextBlock = if (state.includeAppContextInScreenRead) {
+            buildString {
+                append("[Estado seguro do AnyClick Agent]\n")
+                append("- Estado overlay: ${state.overlayState.labelPt}\n")
+                append("- Overlay sobre outros apps: ${if (state.overlayServiceRunning) "ativo" else "inativo"}\n")
+                append("- Acessibilidade conectada: ${if (state.accessibilityConnected) "sim" else "não"}\n")
+                append("- Raciocínio: ${state.reasoning.labelPt} | Timing: ${state.timing.labelPt} | Aprovação: ${state.approval.labelPt}\n")
+                append("- Skills ativas: ${state.skills.count { it.enabled }}/${state.skills.size}\n")
+                append("- Provedor: ${state.provider.label} (${state.assistantConfig.modelId})\n")
+                append("- Ação aguardando confirmação: ${if (state.pendingConfirmation != null || state.pendingProposedAction != null) "sim" else "não"}")
+            }
+        } else {
+            ""
+        }
+        val enableProposals = state.screenAnalysisMode == br.com.cue.agentico.core.ScreenAnalysisMode.COPILOT ||
+            state.screenAnalysisMode == br.com.cue.agentico.core.ScreenAnalysisMode.UI_DEBUG ||
+            state.agenticGoal.isNotBlank()
+        val sysPrompt = ScreenPromptBuilder.buildSystemPrompt(
+            mode = state.screenAnalysisMode,
+            enableAgenticProposals = enableProposals,
+        )
+        val userPrompt = ScreenPromptBuilder.buildUserPrompt(
+            mode = state.screenAnalysisMode,
+            customQuestion = effectiveQuestion,
+            activeSkillTitle = activeSkill?.titlePt,
+            activeSkillTemplate = activeSkill?.promptTemplate,
+            frameChangePercent = changePercent,
+            previousReadings = state.screenReadingHistory,
+            appContextBlock = appContextBlock,
+            goalText = state.agenticGoal,
+            groundedElementsBlock = groundedBlock,
+        )
+        sendAssistantMessage(
+            rawText = userPrompt,
+            speakReply = speakReply,
+            overrideAttachments = listOf(frame),
+            fromLiveVision = true,
+            fromScreenShare = true,
+            transientSystemPrompt = sysPrompt,
+            screenChangePercent = changePercent,
+            groundedSnapshotForProposal = groundedSnap,
+        )
+    }
+
+    fun analyzeLiveFrame(frame: ImageAttachment, speakReply: Boolean) {
+        val activeSkill = _uiState.value.activeSkillForAssistant
+        val prompt = activeSkill?.promptTemplate?.takeIf { it.isNotBlank() }
+            ?: "Analise objetivamente o que está visível agora neste quadro da câmera (textos importantes, objetos ou alertas)."
+        sendAssistantMessage(
+            rawText = prompt,
+            speakReply = speakReply,
+            overrideAttachments = listOf(frame),
+            fromLiveVision = true,
+        )
+    }
+
+    fun applyRecommendedVisionModel() {
+        val provider = _uiState.value.provider
+        val recommended = provider.recommendedVisionModel ?: return
+        _uiState.update {
+            it.copy(
+                assistantConfig = it.assistantConfig.copy(modelId = recommended),
+                statusBanner = "Modelo de visão selecionado: $recommended",
+            )
+        }
+        persistPreferences()
+    }
+
+    fun sendAssistantMessage(
+        rawText: String,
+        speakReply: Boolean = false,
+        overrideAttachments: List<ImageAttachment>? = null,
+        fromLiveVision: Boolean = false,
+        fromScreenShare: Boolean = false,
+        transientSystemPrompt: String? = null,
+        screenChangePercent: Float? = null,
+        groundedSnapshotForProposal: GroundedScreenSnapshot? = null,
+    ) {
+        val current = _uiState.value
+        val attachmentsToSend = overrideAttachments ?: current.pendingAttachments
+        val text = VisionAttachmentPolicy.effectivePromptText(rawText, attachmentsToSend.size)
+        if (text.isEmpty() && attachmentsToSend.isEmpty()) return
+        if (current.sensitiveScreen) {
             _uiState.update { it.copy(statusBanner = "Envio bloqueado em tela sensível.") }
+            return
+        }
+        if (attachmentsToSend.isNotEmpty() && !current.provider.supportsVision) {
+            _uiState.update {
+                it.copy(
+                    liveVisionAutoEnabled = false,
+                    screenShareAutoEnabled = false,
+                    assistantConfig = it.assistantConfig.copy(visualState = AssistantVisualState.ERROR),
+                    statusBanner = "O provedor ${current.provider.label} não lê imagens. Troque para OpenAI, Gemini API ou OpenRouter.",
+                )
+            }
             return
         }
 
@@ -487,6 +1165,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         if (apiKey.isBlank()) {
             _uiState.update {
                 it.copy(
+                    liveVisionAutoEnabled = false,
+                    screenShareAutoEnabled = false,
                     assistantConfig = it.assistantConfig.copy(visualState = AssistantVisualState.ERROR),
                     statusBanner = "Configure a chave de API de ${current.provider.label} em Config.",
                 )
@@ -498,6 +1178,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             if (check is EndpointValidationResult.Invalid) {
                 _uiState.update {
                     it.copy(
+                        liveVisionAutoEnabled = false,
+                        screenShareAutoEnabled = false,
                         customEndpointStatus = check.error.messagePt,
                         customEndpointValid = false,
                         assistantConfig = it.assistantConfig.copy(visualState = AssistantVisualState.ERROR),
@@ -513,50 +1195,180 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             role = MessageRole.USER,
             text = text,
             timestampMs = System.currentTimeMillis(),
+            attachments = attachmentsToSend,
         )
         val updatedMessages = current.messages + userMsg
         _uiState.update {
             it.copy(
                 messages = updatedMessages,
+                pendingAttachments = if (overrideAttachments == null) emptyList() else it.pendingAttachments,
                 isGenerating = true,
                 overlayState = OverlayState.ANALYZING,
                 assistantConfig = it.assistantConfig.copy(visualState = AssistantVisualState.THINKING),
-                statusBanner = "Enviando para ${it.provider.label}...",
+                statusBanner = when {
+                    fromLiveVision -> "Analisando quadro ao vivo com ${it.provider.label}..."
+                    attachmentsToSend.isNotEmpty() -> "Enviando ${attachmentsToSend.size} imagem(ns) para ${it.provider.label}..."
+                    else -> "Enviando para ${it.provider.label}..."
+                },
             )
         }
         syncOverlayService(OverlayState.ANALYZING)
 
         requestJob?.cancel()
         requestJob = viewModelScope.launch {
-            val result = providerClient.sendChatCompletion(
-                provider = current.provider,
-                customBaseUrl = current.customEndpointInput,
-                apiKey = apiKey,
-                modelId = current.assistantConfig.modelId,
-                messages = updatedMessages,
-                requestedReasoning = current.reasoning,
-            )
+            val precision = _uiState.value.precisionConfig.normalized()
+            val mergedSystemPrompt = buildString {
+                if (precision.strictGrounding) {
+                    appendLine(
+                        StudioSystemPromptBuilder.buildPrecisionSystemPrompt(
+                            enableToolLoop = precision.autoToolLoop && !fromLiveVision,
+                        ),
+                    )
+                }
+                transientSystemPrompt?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                    if (isNotEmpty()) appendLine()
+                    append(it)
+                }
+            }.trim().ifBlank { null }
+
+            var workingMessages = updatedMessages
+            var hops = 0
+            val maxHops = if (precision.autoToolLoop && !fromLiveVision) precision.maxToolHops else 1
+            var finalResult: ProviderCallResult? = null
+
+            while (hops < maxHops) {
+                hops++
+                val callResult = providerClient.sendChatCompletion(
+                    provider = current.provider,
+                    customBaseUrl = current.customEndpointInput,
+                    apiKey = apiKey,
+                    modelId = current.assistantConfig.modelId,
+                    messages = workingMessages,
+                    requestedReasoning = current.reasoning,
+                    transientSystemPrompt = mergedSystemPrompt,
+                    precisionConfig = precision,
+                )
+                if (callResult !is ProviderCallResult.Success) {
+                    finalResult = callResult
+                    break
+                }
+                val toolCall = if (precision.autoToolLoop && !fromLiveVision && hops < maxHops) {
+                    StudioToolParser.extractFirstToolCall(callResult.text)
+                } else {
+                    null
+                }
+                if (toolCall == null) {
+                    finalResult = callResult
+                    break
+                }
+
+                // Executa ferramenta segura no ambiente sandboxed e registra no Mini Terminal
+                appendStudioEntry(
+                    StudioConsoleEntry(
+                        id = UUID.randomUUID().toString(),
+                        kind = StudioEntryKind.TOOL_CALL,
+                        title = "IA chamou ${toolCall.toolName}",
+                        body = toolCall.rawLine,
+                    ),
+                )
+                val toolRes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    studioRuntime.execute(toolCall.toolName, toolCall.argument)
+                }
+                appendStudioEntry(
+                    StudioConsoleEntry(
+                        id = UUID.randomUUID().toString(),
+                        kind = if (toolRes.ok) StudioEntryKind.RESULT else StudioEntryKind.ERROR,
+                        title = "Resultado · ${toolRes.toolName}",
+                        body = toolRes.output,
+                        durationMs = toolRes.durationMs,
+                    ),
+                )
+                refreshStudioWorkspace()
+
+                _uiState.update {
+                    it.copy(statusBanner = "Ferramenta executada: ${toolRes.toolName} (${toolRes.durationMs}ms) — refinando resposta...")
+                }
+
+                workingMessages = workingMessages +
+                    ChatMessage(
+                        id = UUID.randomUUID().toString(),
+                        role = MessageRole.ASSISTANT,
+                        text = callResult.text,
+                        timestampMs = System.currentTimeMillis(),
+                    ) +
+                    ChatMessage(
+                        id = UUID.randomUUID().toString(),
+                        role = MessageRole.USER,
+                        text = "[RESULTADO_FERRAMENTA ${toolRes.toolName} ok=${toolRes.ok}]\n${toolRes.output}\n\nCom base nesse resultado real, responda de forma final e objetiva.",
+                        timestampMs = System.currentTimeMillis(),
+                    )
+            }
+
+            val result = finalResult ?: ProviderCallResult.Failure("Nenhuma resposta obtida do provedor.")
             when (result) {
                 is ProviderCallResult.Success -> {
+                    val nowTs = System.currentTimeMillis()
+                    val parsedInsight = if (fromScreenShare) {
+                        ScreenPromptBuilder.parseReading(
+                            rawText = result.text,
+                            changePercent = screenChangePercent,
+                            timestampMs = nowTs,
+                        )
+                    } else {
+                        null
+                    }
+                    val parsedProposal = if (fromScreenShare) {
+                        AgenticPlanParser.parseProposedAction(
+                            rawText = result.text,
+                            groundedSnapshot = groundedSnapshotForProposal ?: _uiState.value.lastGroundedSnapshot,
+                            proposalId = UUID.randomUUID().toString(),
+                        )
+                    } else {
+                        null
+                    }
                     val replyMsg = ChatMessage(
                         id = UUID.randomUUID().toString(),
                         role = MessageRole.ASSISTANT,
                         text = result.text,
-                        timestampMs = System.currentTimeMillis(),
+                        timestampMs = nowTs,
                         telemetry = result.telemetry,
                     )
                     _uiState.update {
+                        val updatedHistory = if (parsedInsight != null) {
+                            (it.screenReadingHistory + parsedInsight.compactSummaryForContinuity()).takeLast(3)
+                        } else {
+                            it.screenReadingHistory
+                        }
+                        val nextVisual = if (parsedProposal != null && parsedProposal.type != AgentActionType.DONE) {
+                            AssistantVisualState.WAITING_APPROVAL
+                        } else {
+                            AssistantVisualState.COMPLETED
+                        }
                         it.copy(
                             messages = it.messages + replyMsg,
+                            latestScreenInsight = parsedInsight ?: it.latestScreenInsight,
+                            pendingProposedAction = parsedProposal ?: if (fromScreenShare) null else it.pendingProposedAction,
+                            screenReadingHistory = updatedHistory,
+                            latestLiveVisionText = if (fromLiveVision) result.text else it.latestLiveVisionText,
                             isGenerating = false,
-                            overlayState = OverlayState.DONE,
-                            assistantConfig = it.assistantConfig.copy(visualState = AssistantVisualState.COMPLETED),
-                            statusBanner = "Resposta recebida de ${result.telemetry.providerLabel}.",
+                            overlayState = if (nextVisual == AssistantVisualState.WAITING_APPROVAL) {
+                                OverlayState.AWAITING_CONFIRMATION
+                            } else {
+                                OverlayState.DONE
+                            },
+                            assistantConfig = it.assistantConfig.copy(visualState = nextVisual),
+                            statusBanner = when {
+                                parsedProposal != null -> "Ação sugerida pronta para aprovação: ${parsedProposal.type.labelPt}"
+                                fromScreenShare -> "Tela analisada (${it.screenAnalysisMode.labelPt}) por ${result.telemetry.providerLabel}."
+                                fromLiveVision -> "Quadro analisado por ${result.telemetry.providerLabel}."
+                                else -> "Resposta recebida de ${result.telemetry.providerLabel}."
+                            },
                         )
                     }
-                    syncOverlayService(OverlayState.DONE)
+                    syncOverlayService(_uiState.value.overlayState)
                     if (speakReply) {
-                        voiceController.speak(result.text, _uiState.value.assistantConfig.ttsVolume)
+                        val speechText = parsedInsight?.toSpeechText() ?: ScreenPromptBuilder.stripForSpeech(result.text)
+                        voiceController.speak(speechText, _uiState.value.assistantConfig.ttsVolume)
                     } else {
                         delay(600L)
                         _uiState.update {
@@ -580,6 +1392,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                         it.copy(
                             messages = it.messages + sysMsg,
                             isGenerating = false,
+                            liveVisionAutoEnabled = false,
+                            screenShareAutoEnabled = false,
                             overlayState = OverlayState.PAUSED,
                             assistantConfig = it.assistantConfig.copy(visualState = AssistantVisualState.ERROR),
                             statusBanner = result.message,
@@ -600,6 +1414,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 isGenerating = false,
+                liveVisionAutoEnabled = false,
+                screenShareAutoEnabled = false,
                 assistantConfig = it.assistantConfig.copy(visualState = AssistantVisualState.PAUSED),
                 statusBanner = "Geração/áudio interrompidos imediatamente.",
             )
@@ -975,6 +1791,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             }
             state.copy(
                 sensitiveSignals = updated,
+                pendingProposedAction = if (updated.isNotEmpty()) null else state.pendingProposedAction,
                 assistantConfig = if (updated.isNotEmpty()) {
                     state.assistantConfig.copy(visualState = AssistantVisualState.PAUSED)
                 } else {
@@ -989,6 +1806,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (_uiState.value.sensitiveScreen) {
             stopAssistantGeneration()
+            ScreenShareVisionService.stop(getApplication())
             if (_uiState.value.overlayServiceRunning) {
                 OverlayService.stopSession(getApplication())
                 _uiState.update { it.copy(overlayServiceRunning = false) }
@@ -999,6 +1817,16 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     // --- Provedores & Chaves (Android Keystore AES-256-GCM) ---
 
     fun selectProvider(kind: ProviderKind) {
+        val prev = _uiState.value.provider
+        val prevModel = _uiState.value.assistantConfig.modelId
+        val shouldSwitchModel = prevModel.isBlank() ||
+            prevModel == prev.defaultTextModel ||
+            prevModel == prev.recommendedVisionModel
+        val nextModel = if (shouldSwitchModel) {
+            kind.recommendedVisionModel ?: kind.defaultTextModel
+        } else {
+            prevModel
+        }
         val existingEndpoint = _uiState.value.customEndpointInput
         val endpointCheck = if (kind == ProviderKind.CUSTOM_HTTPS && existingEndpoint.isNotBlank()) {
             ProviderPolicy.validateCustomEndpoint(existingEndpoint)
@@ -1008,6 +1836,9 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 provider = kind,
+                liveVisionAutoEnabled = if (kind.supportsVision) it.liveVisionAutoEnabled else false,
+                screenShareAutoEnabled = if (kind.supportsVision) it.screenShareAutoEnabled else false,
+                assistantConfig = it.assistantConfig.copy(modelId = nextModel),
                 customEndpointStatus = when (endpointCheck) {
                     is EndpointValidationResult.Valid -> "HTTPS válido (anti-SSRF aprovado)"
                     is EndpointValidationResult.Invalid -> endpointCheck.error.messagePt
@@ -1018,7 +1849,11 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                     endpointCheck is EndpointValidationResult.Valid -> true
                     else -> false
                 },
-                statusBanner = "Provedor: ${kind.label}.",
+                statusBanner = if (kind.supportsVision) {
+                    "Provedor: ${kind.label} (Visão suportada · $nextModel)."
+                } else {
+                    "Provedor: ${kind.label} (somente texto)."
+                },
             )
         }
         loadStoredKeyForProvider(kind)

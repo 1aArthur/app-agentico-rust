@@ -119,7 +119,7 @@ fun SkillsScreen(
                     color = LuminousWhite,
                 )
                 Text(
-                    text = "Autônomo · Playwright · REA · Cyber · OSINT · Blue/Purple defensivo",
+                    text = "Visão ao vivo · Autônomo · Playwright · REA · Cyber · OSINT · Blue/Purple defensivo",
                     style = MaterialTheme.typography.bodySmall,
                     color = MutedSteel,
                 )

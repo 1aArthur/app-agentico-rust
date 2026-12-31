@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Gesture
+import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Visibility
@@ -499,10 +500,37 @@ fun SettingsZoneScreen(
                         FilterChip(
                             selected = state.provider == kind,
                             onClick = { viewModel.selectProvider(kind) },
+                            leadingIcon = if (kind.supportsVision) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ImageSearch,
+                                        contentDescription = "Suporta imagens",
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
                             label = { Text(kind.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = AccentCyan.copy(alpha = 0.22f),
+                                selectedLabelColor = LuminousWhite,
+                                selectedLeadingIconColor = AccentCyan,
+                            ),
+                            modifier = Modifier.testTag("provider_${kind.name.lowercase()}"),
                         )
                     }
                 }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (state.provider.supportsVision) {
+                        "Visão multimodal: suporta imagens (Photo Picker) e câmera em tempo real."
+                    } else {
+                        "Somente texto — para ler imagens ou câmera ao vivo, selecione OpenAI, Gemini API, OpenRouter ou Groq."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (state.provider.supportsVision) ConfirmEmerald else WarningAmber,
+                )
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
                     value = state.assistantConfig.modelId,
@@ -511,6 +539,19 @@ fun SettingsZoneScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                val recommendedVision = state.provider.recommendedVisionModel
+                if (recommendedVision != null && state.assistantConfig.modelId != recommendedVision) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ActionButton3dCompact(
+                        label = "Usar modelo de visão: $recommendedVision",
+                        icon = Icons.Rounded.ImageSearch,
+                        tint = AccentCyan,
+                        reduceMotion = state.reduceMotion,
+                        onClick = { viewModel.applyRecommendedVisionModel() },
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "apply_vision_model_button",
+                    )
+                }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Variável de ambiente: ${state.provider.apiKeyEnvVar}",

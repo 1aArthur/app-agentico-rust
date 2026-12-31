@@ -18,10 +18,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ScreenShare
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -135,6 +138,74 @@ fun SystemScreen(
                     reduceMotion = state.reduceMotion,
                     onOpenSettings = { SystemDiagnosticsReader.openAccessibilitySettings(context) },
                 )
+                Spacer(modifier = Modifier.height(10.dp))
+                PermissionRow(
+                    title = "Câmera (CAMERA)",
+                    description = "Leitura visual em tempo real sob demanda — fecha ao sair da tela",
+                    granted = state.permissions.cameraGranted,
+                    reduceMotion = state.reduceMotion,
+                    icon = Icons.Rounded.CameraAlt,
+                    onOpenSettings = { SystemDiagnosticsReader.openAppDetailsSettings(context) },
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = PanelSurfacePress,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (state.screenShareSnapshot.active) ConfirmEmerald.copy(alpha = 0.45f) else PanelEdgeLight.copy(alpha = 0.3f),
+                    ),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ScreenShare,
+                                    contentDescription = null,
+                                    tint = if (state.screenShareSnapshot.active) ConfirmEmerald else MutedSteel,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    "Compartilhamento de tela (MediaProjection)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = LuminousWhite,
+                                )
+                            }
+                            StatusPill(
+                                text = if (state.screenShareSnapshot.active) "Ativo" else "Parado",
+                                dotColor = if (state.screenShareSnapshot.active) ConfirmEmerald else MutedSteel,
+                                animated = !state.reduceMotion && state.screenShareSnapshot.active,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (state.screenShareSnapshot.active) {
+                                "Sessão oficial autorizada pelo Android (${state.screenShareSnapshot.widthPx}×${state.screenShareSnapshot.heightPx}px)"
+                            } else {
+                                "Consentimento oficial por sessão na aba Assistente · Modo Tempo Real"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MutedSteel,
+                        )
+                        if (state.screenShareSnapshot.active) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            ActionButton3dCompact(
+                                label = "Encerrar compartilhamento",
+                                onClick = { viewModel.stopScreenShare() },
+                                tint = DestructiveEdge,
+                                reduceMotion = state.reduceMotion,
+                                modifier = Modifier.fillMaxWidth(),
+                                testTag = "system_stop_screen_share_button",
+                            )
+                        }
+                    }
+                }
                 Spacer(modifier = Modifier.height(12.dp))
                 ReliefButton3d(
                     label = if (state.overlayServiceRunning) "Encerrar overlay real" else "Iniciar overlay real",
@@ -215,8 +286,8 @@ fun SystemScreen(
                         )
                         MetricCell(
                             label = "Permissões",
-                            value = "${diag.grantedPermissionsCount}/2",
-                            accent = if (diag.grantedPermissionsCount == 2) ConfirmEmerald else WarningAmber,
+                            value = "${diag.grantedPermissionsCount}/3",
+                            accent = if (diag.grantedPermissionsCount == 3) ConfirmEmerald else WarningAmber,
                             reduceMotion = state.reduceMotion,
                             modifier = Modifier.weight(1f),
                         )
@@ -355,6 +426,7 @@ private fun PermissionRow(
     description: String,
     granted: Boolean,
     reduceMotion: Boolean,
+    icon: ImageVector = Icons.Rounded.AccessibilityNew,
     onOpenSettings: () -> Unit,
 ) {
     Surface(
@@ -374,7 +446,7 @@ private fun PermissionRow(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Icon(
-                        imageVector = Icons.Rounded.AccessibilityNew,
+                        imageVector = icon,
                         contentDescription = null,
                         tint = if (granted) ConfirmEmerald else WarningAmber,
                         modifier = Modifier.size(20.dp),

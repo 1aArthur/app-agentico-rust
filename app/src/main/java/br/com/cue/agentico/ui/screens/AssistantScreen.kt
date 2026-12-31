@@ -1,15 +1,20 @@
 package br.com.cue.agentico.ui.screens
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -29,20 +34,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.ScreenShare
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -59,6 +70,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,22 +78,32 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import br.com.cue.agentico.ScreenShareVisionService
 import br.com.cue.agentico.core.AssistantDisplayMode
 import br.com.cue.agentico.core.AssistantVisualState
 import br.com.cue.agentico.core.ChatMessage
+import br.com.cue.agentico.core.ImageAttachment
 import br.com.cue.agentico.core.MessageRole
 import br.com.cue.agentico.core.SpecConstants
+import br.com.cue.agentico.core.VisionAttachmentPolicy
+import br.com.cue.agentico.system.ImageAttachmentEncoder
+import br.com.cue.agentico.system.SystemDiagnosticsReader
 import br.com.cue.agentico.ui.components.ActionButton3dCompact
 import br.com.cue.agentico.ui.components.CursorAgentLogo
 import br.com.cue.agentico.ui.components.InsetWell3d
+import br.com.cue.agentico.ui.components.LiveCameraVisionCard
+import br.com.cue.agentico.ui.components.MiniStudioSheet
 import br.com.cue.agentico.ui.components.ReliefButton3d
+import br.com.cue.agentico.ui.components.ScreenShareVisionCard
 import br.com.cue.agentico.ui.components.SculptedPanel
 import br.com.cue.agentico.ui.components.SectionHeader
 import br.com.cue.agentico.ui.components.StaggeredEntrance
@@ -117,6 +139,7 @@ fun AssistantScreen(
     val promptDraft = state.assistantPromptDraft
     var dragOffsetX by remember { mutableFloatStateOf(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var liveSourceIsScreen by rememberSaveable { mutableStateOf(false) }
     val cfg = state.assistantConfig
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
@@ -126,6 +149,71 @@ fun AssistantScreen(
             viewModel.startVoiceCapture()
         } else {
             viewModel.setAssistantVisualState(AssistantVisualState.ERROR)
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.attachImageFromUri(uri)
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        viewModel.refreshSystemState()
+        if (granted) {
+            viewModel.notifyBanner("Câmera liberada para leitura em tempo real.")
+        } else {
+            viewModel.notifyBanner("Permissão de câmera negada.")
+        }
+    }
+
+    val mediaProjectionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            val started = ScreenShareVisionService.start(
+                context = context,
+                resultCode = result.resultCode,
+                resultData = data,
+                qualityPreset = state.screenQualityPreset,
+            )
+            if (started) {
+                viewModel.notifyBanner("Compartilhamento de tela ativo.")
+            } else {
+                viewModel.notifyBanner("Não foi possível iniciar o compartilhamento de tela.")
+            }
+        } else {
+            viewModel.notifyBanner("Compartilhamento de tela cancelado pelo usuário.")
+        }
+    }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { _ ->
+        val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+        if (mgr != null) {
+            runCatching { mediaProjectionLauncher.launch(mgr.createScreenCaptureIntent()) }
+                .onFailure { viewModel.notifyBanner("Captura de tela indisponível neste dispositivo.") }
+        }
+    }
+
+    val requestStartScreenShare = {
+        val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+        if (mgr == null) {
+            viewModel.notifyBanner("MediaProjection indisponível neste dispositivo.")
+        } else if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            runCatching { mediaProjectionLauncher.launch(mgr.createScreenCaptureIntent()) }
+                .onFailure { viewModel.notifyBanner("Captura de tela indisponível neste dispositivo.") }
         }
     }
 
@@ -179,11 +267,49 @@ fun AssistantScreen(
                             color = MutedSteel,
                         )
                         Spacer(modifier = Modifier.height(6.dp))
-                        StatusPill(
-                            text = "${cfg.visualState.labelPt} (${cfg.visualState.wireKey})",
-                            dotColor = visualStateColor(cfg.visualState),
-                            animated = !state.reduceMotion,
-                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            StatusPill(
+                                text = "${cfg.visualState.labelPt} (${cfg.visualState.wireKey})",
+                                dotColor = visualStateColor(cfg.visualState),
+                                animated = !state.reduceMotion,
+                            )
+                            if (state.provider.supportsVision) {
+                                StatusPill(
+                                    text = "Visão",
+                                    dotColor = CrimsonAccent,
+                                    animated = false,
+                                )
+                            }
+                            Surface(
+                                color = Color(0xFF330A14),
+                                shape = RoundedCornerShape(99.dp),
+                                border = BorderStroke(1.dp, CrimsonAccent.copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .clickable { viewModel.setStudioOpen(true) }
+                                    .testTag("open_mini_studio_button"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Terminal,
+                                        contentDescription = "Abrir Mini Studio",
+                                        tint = CrimsonAccent,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Text(
+                                        text = "Studio",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = LuminousWhite,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
@@ -479,21 +605,108 @@ fun AssistantScreen(
                                     }
                                 }
                             }
+                            if (state.isEncodingImage || state.pendingAttachments.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (state.isEncodingImage) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(14.dp),
+                                                strokeWidth = 2.dp,
+                                                color = CrimsonAccent,
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "Preparando imagem em memória...",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = IceSilver,
+                                            )
+                                        }
+                                    }
+                                    if (state.pendingAttachments.isNotEmpty()) {
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            items(state.pendingAttachments, key = { it.id }) { att ->
+                                                PendingAttachmentChip(
+                                                    attachment = att,
+                                                    onRemove = { viewModel.removePendingAttachment(att.id) },
+                                                )
+                                            }
+                                        }
+                                        if (!state.provider.supportsVision) {
+                                            Surface(
+                                                color = Color(0xFF421208),
+                                                shape = RoundedCornerShape(10.dp),
+                                                border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.65f)),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.ImageSearch,
+                                                        contentDescription = null,
+                                                        tint = WarningAmber,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                    Text(
+                                                        text = "O provedor ${state.provider.label} não aceita imagens. Troque para OpenAI, Gemini, OpenRouter ou outro provedor de visão em Configurações.",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = WarningAmber,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 OutlinedTextField(
                                     value = promptDraft,
                                     onValueChange = { viewModel.updateAssistantPromptDraft(it) },
-                                    placeholder = { Text("Pergunte ao assistente...") },
+                                    placeholder = {
+                                        Text(
+                                            if (state.pendingAttachments.isNotEmpty()) {
+                                                "Pergunte sobre a imagem..."
+                                            } else {
+                                                "Pergunte ao assistente..."
+                                            },
+                                        )
+                                    },
                                     singleLine = false,
                                     maxLines = 3,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("assistant_prompt_input"),
                                 )
+                                IconButton(
+                                    onClick = {
+                                        if (VisionAttachmentPolicy.canAttach(state.pendingAttachments.size)) {
+                                            photoPickerLauncher.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                            )
+                                        } else {
+                                            viewModel.notifyBanner("Limite de ${VisionAttachmentPolicy.MAX_IMAGES_PER_MESSAGE} imagens por mensagem.")
+                                        }
+                                    },
+                                    enabled = !state.isEncodingImage && !state.isGenerating,
+                                    modifier = Modifier.testTag("assistant_attach_image_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AddPhotoAlternate,
+                                        contentDescription = "Anexar imagem",
+                                        tint = if (state.pendingAttachments.isNotEmpty()) CrimsonAccent else IceSilver,
+                                    )
+                                }
                                 IconButton(
                                     onClick = { triggerMic() },
                                     modifier = Modifier.testTag("assistant_mic_button"),
@@ -504,21 +717,25 @@ fun AssistantScreen(
                                         tint = if (state.voiceSnapshot.isListening) CrimsonAccent else AccentCyan,
                                     )
                                 }
+                                val canSend = (promptDraft.isNotBlank() || state.pendingAttachments.isNotEmpty()) &&
+                                    !state.isGenerating &&
+                                    !state.isEncodingImage
                                 IconButton(
                                     onClick = {
                                         val skillPrefix = state.activeSkillForAssistant?.let { sk ->
                                             "[Skill: ${sk.titlePt} (${sk.id}) | Modo defensivo/aprovado]\n"
                                         }.orEmpty()
-                                        viewModel.sendAssistantMessage(skillPrefix + promptDraft)
+                                        val body = if (promptDraft.isNotBlank()) skillPrefix + promptDraft else skillPrefix
+                                        viewModel.sendAssistantMessage(body)
                                         viewModel.updateAssistantPromptDraft("")
                                     },
-                                    enabled = promptDraft.isNotBlank() && !state.isGenerating,
+                                    enabled = canSend,
                                     modifier = Modifier.testTag("assistant_send_button"),
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Rounded.Send,
                                         contentDescription = "Enviar mensagem",
-                                        tint = if (promptDraft.isNotBlank()) ConfirmEmerald else MutedSteel,
+                                        tint = if (canSend) ConfirmEmerald else MutedSteel,
                                     )
                                 }
                             }
@@ -611,6 +828,131 @@ fun AssistantScreen(
                             }
                         }
                     }
+
+                    AssistantDisplayMode.LIVE_VISION -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                FilterChip(
+                                    selected = !liveSourceIsScreen,
+                                    onClick = { liveSourceIsScreen = false },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CameraAlt,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    },
+                                    label = { Text("Câmera ao vivo") },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = CrimsonAccent.copy(alpha = 0.25f),
+                                        selectedLabelColor = LuminousWhite,
+                                    ),
+                                    modifier = Modifier.testTag("live_source_camera_chip"),
+                                )
+                                FilterChip(
+                                    selected = liveSourceIsScreen,
+                                    onClick = { liveSourceIsScreen = true },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ScreenShare,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    },
+                                    label = { Text("Compartilhar tela") },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = CrimsonAccent.copy(alpha = 0.25f),
+                                        selectedLabelColor = LuminousWhite,
+                                    ),
+                                    modifier = Modifier.testTag("live_source_screen_chip"),
+                                )
+                            }
+                            if (!liveSourceIsScreen) {
+                                LiveCameraVisionCard(
+                                    hasCameraPermission = state.permissions.cameraGranted,
+                                    providerSupportsVision = state.provider.supportsVision,
+                                    providerLabel = state.provider.label,
+                                    sensitiveScreen = state.sensitiveScreen,
+                                    isGenerating = state.isGenerating,
+                                    autoReadingEnabled = state.liveVisionAutoEnabled,
+                                    intervalSeconds = state.liveVisionIntervalSec,
+                                    speakLiveReplies = state.liveVisionSpeakReplies,
+                                    latestReadingText = state.latestLiveVisionText,
+                                    reduceMotion = state.reduceMotion,
+                                    onRequestCameraPermission = {
+                                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                    },
+                                    onToggleAutoReading = { viewModel.setLiveVisionAutoEnabled(it) },
+                                    onSelectInterval = { viewModel.setLiveVisionIntervalSec(it) },
+                                    onToggleSpeakReplies = { viewModel.setLiveVisionSpeakReplies(it) },
+                                    onAnalyzeFrame = { frame, speak -> viewModel.analyzeLiveFrame(frame, speak) },
+                                    onStatusError = { viewModel.notifyBanner(it) },
+                                )
+                            } else {
+                                ScreenShareVisionCard(
+                                    snapshot = state.screenShareSnapshot,
+                                    providerSupportsVision = state.provider.supportsVision,
+                                    providerLabel = state.provider.label,
+                                    sensitiveScreen = state.sensitiveScreen,
+                                    isGenerating = state.isGenerating,
+                                    autoReadingEnabled = state.screenShareAutoEnabled,
+                                    intervalSeconds = state.liveVisionIntervalSec,
+                                    includeAppContext = state.includeAppContextInScreenRead,
+                                    skipUnchangedFrames = state.screenSkipUnchanged,
+                                    analysisMode = state.screenAnalysisMode,
+                                    qualityPreset = state.screenQualityPreset,
+                                    customQuestion = state.screenCustomQuestion,
+                                    speakReplies = state.liveVisionSpeakReplies,
+                                    latestInsight = state.latestScreenInsight,
+                                    latestReadingText = state.latestLiveVisionText,
+                                    agenticGoal = state.agenticGoal,
+                                    accessibilityConnected = state.accessibilityConnected,
+                                    fuseAccessibilityTree = state.fuseAccessibilityTree,
+                                    autoVerifyAfterAction = state.autoVerifyAfterAction,
+                                    groundedSnapshot = state.lastGroundedSnapshot,
+                                    pendingAction = state.pendingProposedAction,
+                                    actionHistory = state.actionHistory,
+                                    reduceMotion = state.reduceMotion,
+                                    onRequestStartScreenShare = { requestStartScreenShare() },
+                                    onStopScreenShare = { viewModel.stopScreenShare() },
+                                    onToggleAutoReading = { viewModel.setScreenShareAutoEnabled(it) },
+                                    onSelectInterval = { viewModel.setLiveVisionIntervalSec(it) },
+                                    onToggleIncludeAppContext = { viewModel.setIncludeAppContextInScreenRead(it) },
+                                    onToggleSkipUnchanged = { viewModel.setScreenSkipUnchanged(it) },
+                                    onSelectAnalysisMode = { viewModel.setScreenAnalysisMode(it) },
+                                    onSelectQualityPreset = { viewModel.setScreenQualityPreset(it) },
+                                    onCustomQuestionChange = { viewModel.updateScreenCustomQuestion(it) },
+                                    onToggleSpeakReplies = { viewModel.setLiveVisionSpeakReplies(it) },
+                                    onAnalyzeScreenFrame = { frame, changePct, speak, qOverride ->
+                                        viewModel.analyzeScreenFrame(
+                                            frame = frame,
+                                            changePercent = changePct,
+                                            speakReply = speak,
+                                            customQuestionOverride = qOverride,
+                                        )
+                                    },
+                                    onSpeakInsight = { spoken -> viewModel.speakText(spoken) },
+                                    onOpenConversation = {
+                                        viewModel.setAssistantDisplayMode(AssistantDisplayMode.CONVERSATION)
+                                    },
+                                    onAgenticGoalChange = { viewModel.updateAgenticGoal(it) },
+                                    onToggleFuseTree = { viewModel.setFuseAccessibilityTree(it) },
+                                    onToggleAutoVerify = { viewModel.setAutoVerifyAfterAction(it) },
+                                    onRefreshElements = { viewModel.refreshGroundedElements() },
+                                    onOpenAccessibilitySettings = {
+                                        SystemDiagnosticsReader.openAccessibilitySettings(context)
+                                    },
+                                    onApproveExecute = { viewModel.approveAndExecuteProposedAction() },
+                                    onDismissAction = { viewModel.dismissProposedAction() },
+                                    onQuickSelectElement = { el -> viewModel.performQuickElementAction(el) },
+                                    onStatusError = { viewModel.notifyBanner(it) },
+                                )
+                            }
+                        }
+                    }
                 }
             }
             }
@@ -662,6 +1004,24 @@ fun AssistantScreen(
             }
             }
         }
+    }
+
+    if (state.studioOpen) {
+        MiniStudioSheet(
+            precisionConfig = state.precisionConfig,
+            consoleEntries = state.studioConsoleEntries,
+            workspaceFiles = state.studioFiles,
+            scratchpad = state.studioScratchpad,
+            reduceMotion = state.reduceMotion,
+            onDismiss = { viewModel.setStudioOpen(false) },
+            onApplyPreset = { preset -> viewModel.applyPrecisionPreset(preset) },
+            onUpdatePrecision = { transform -> viewModel.updatePrecisionConfig(transform) },
+            onExecuteCommand = { cmd -> viewModel.executeStudioCommand(cmd) },
+            onClearConsole = { viewModel.clearStudioConsole() },
+            onCreateFile = { name, body -> viewModel.createStudioFile(name, body) },
+            onReadFile = { name -> viewModel.readStudioFileIntoConsole(name) },
+            onDeleteFile = { name -> viewModel.deleteStudioFile(name) },
+        )
     }
 }
 
@@ -740,6 +1100,45 @@ private fun ChatBubble(
                     }
                 }
             }
+            if (message.attachments.isNotEmpty()) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 6.dp),
+                ) {
+                    items(message.attachments, key = { it.id }) { att ->
+                        val thumb = remember(att.id) {
+                            ImageAttachmentEncoder.decodeThumbnail(att.base64Data, maxEdgePx = 220)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, CrimsonAccent.copy(alpha = 0.55f)),
+                            color = Color(0xFF1A050A),
+                        ) {
+                            if (thumb != null) {
+                                Image(
+                                    bitmap = thumb.asImageBitmap(),
+                                    contentDescription = att.label,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(width = 88.dp, height = 66.dp),
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 88.dp, height = 66.dp)
+                                        .padding(6.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = att.sizeKbLabel(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MutedSteel,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             Text(message.text, style = MaterialTheme.typography.bodySmall, color = LuminousWhite)
             message.telemetry?.let { tel ->
                 Spacer(modifier = Modifier.height(4.dp))
@@ -791,6 +1190,9 @@ private fun shareTranscript(context: Context, messages: List<ChatMessage>) {
                 MessageRole.SYSTEM -> "Aviso local"
             }
             appendLine("[${formatter.format(Date(msg.timestampMs))}] $who:")
+            if (msg.attachments.isNotEmpty()) {
+                appendLine("Imagens: ${msg.attachments.size}")
+            }
             appendLine(msg.text)
             appendLine()
         }
@@ -806,3 +1208,74 @@ private fun shareTranscript(context: Context, messages: List<ChatMessage>) {
         )
     }
 }
+
+@Composable
+private fun PendingAttachmentChip(
+    attachment: ImageAttachment,
+    onRemove: () -> Unit,
+) {
+    val thumb = remember(attachment.id) {
+        ImageAttachmentEncoder.decodeThumbnail(attachment.base64Data, maxEdgePx = 160)
+    }
+    Surface(
+        color = Color(0xFF28070F),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, CrimsonAccent.copy(alpha = 0.6f)),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 6.dp, top = 4.dp, bottom = 4.dp),
+        ) {
+            if (thumb != null) {
+                Image(
+                    bitmap = thumb.asImageBitmap(),
+                    contentDescription = attachment.label,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(8.dp)),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF3E0A16)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ImageSearch,
+                        contentDescription = attachment.label,
+                        tint = CrimsonAccent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Column {
+                Text(
+                    text = "${attachment.widthPx}×${attachment.heightPx}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = LuminousWhite,
+                )
+                Text(
+                    text = attachment.sizeKbLabel(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MutedSteel,
+                )
+            }
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier.testTag("remove_attachment_${attachment.id}"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Remover imagem",
+                    tint = IceSilver,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+

@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import br.com.cue.agentico.core.ApprovalLevel
 import br.com.cue.agentico.core.BatchSize
 import br.com.cue.agentico.core.GestureOption
+import br.com.cue.agentico.core.ModelPrecisionConfig
 import br.com.cue.agentico.core.ProviderKind
 import br.com.cue.agentico.core.ReasoningLevel
 import br.com.cue.agentico.core.SpecConstants
@@ -31,6 +32,7 @@ data class PersistedPreferences(
     val ttsVolume: Float = 0.9f,
     val ttsLanguageTag: String = "pt-BR",
     val disabledSkillIds: Set<String> = emptySet(),
+    val precisionConfig: ModelPrecisionConfig = ModelPrecisionConfig(),
 )
 
 /**
@@ -95,6 +97,14 @@ class PreferencesRepository(context: Context) {
             ttsVolume = prefs.getFloat(KEY_TTS_VOLUME, 0.9f).coerceIn(0f, 1f),
             ttsLanguageTag = prefs.getString(KEY_TTS_LANG, "pt-BR").orEmpty().ifBlank { "pt-BR" },
             disabledSkillIds = disabledSkills,
+            precisionConfig = ModelPrecisionConfig(
+                temperature = prefs.getFloat(KEY_PREC_TEMP, 0.2f),
+                topP = prefs.getFloat(KEY_PREC_TOP_P, 0.90f),
+                maxTokens = prefs.getInt(KEY_PREC_MAX_TOKENS, 2048),
+                strictGrounding = prefs.getBoolean(KEY_PREC_GROUNDING, true),
+                autoToolLoop = prefs.getBoolean(KEY_PREC_AUTO_TOOLS, true),
+                maxToolHops = prefs.getInt(KEY_PREC_MAX_HOPS, 3),
+            ).normalized(),
         )
     }
 
@@ -120,6 +130,13 @@ class PreferencesRepository(context: Context) {
             putFloat(KEY_TTS_VOLUME, snapshot.ttsVolume)
             putString(KEY_TTS_LANG, snapshot.ttsLanguageTag)
             putStringSet(KEY_DISABLED_SKILLS, snapshot.disabledSkillIds)
+            val safePrec = snapshot.precisionConfig.normalized()
+            putFloat(KEY_PREC_TEMP, safePrec.temperature)
+            putFloat(KEY_PREC_TOP_P, safePrec.topP)
+            putInt(KEY_PREC_MAX_TOKENS, safePrec.maxTokens)
+            putBoolean(KEY_PREC_GROUNDING, safePrec.strictGrounding)
+            putBoolean(KEY_PREC_AUTO_TOOLS, safePrec.autoToolLoop)
+            putInt(KEY_PREC_MAX_HOPS, safePrec.maxToolHops)
         }
     }
 
@@ -143,5 +160,11 @@ class PreferencesRepository(context: Context) {
         private const val KEY_TTS_VOLUME = "tts_volume"
         private const val KEY_TTS_LANG = "tts_lang"
         private const val KEY_DISABLED_SKILLS = "disabled_skills"
+        private const val KEY_PREC_TEMP = "prec_temp"
+        private const val KEY_PREC_TOP_P = "prec_top_p"
+        private const val KEY_PREC_MAX_TOKENS = "prec_max_tokens"
+        private const val KEY_PREC_GROUNDING = "prec_grounding"
+        private const val KEY_PREC_AUTO_TOOLS = "prec_auto_tools"
+        private const val KEY_PREC_MAX_HOPS = "prec_max_hops"
     }
 }

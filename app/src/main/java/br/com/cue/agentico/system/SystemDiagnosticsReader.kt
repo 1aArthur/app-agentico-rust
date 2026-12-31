@@ -1,12 +1,15 @@
 package br.com.cue.agentico.system
 
+import android.Manifest
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import android.os.Build
 import android.os.Environment
@@ -20,22 +23,32 @@ import br.com.cue.agentico.core.DiagnosticSummary
 data class PermissionSnapshot(
     val overlayGranted: Boolean,
     val accessibilityEnabled: Boolean,
+    val cameraGranted: Boolean = false,
 ) {
     fun grantedPermissionIds(): Set<String> = buildSet {
         if (overlayGranted) add("system_alert_window")
         if (accessibilityEnabled) add("accessibility_service")
+        if (cameraGranted) add("camera")
     }
 
-    fun grantedCount(): Int = (if (overlayGranted) 1 else 0) + (if (accessibilityEnabled) 1 else 0)
+    fun grantedCount(): Int =
+        (if (overlayGranted) 1 else 0) +
+            (if (accessibilityEnabled) 1 else 0) +
+            (if (cameraGranted) 1 else 0)
 }
 
 object SystemDiagnosticsReader {
     fun readPermissions(context: Context): PermissionSnapshot {
         val overlay = Settings.canDrawOverlays(context)
         val accessibility = isAccessibilityServiceEnabled(context)
+        val camera = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA,
+        ) == PackageManager.PERMISSION_GRANTED
         return PermissionSnapshot(
             overlayGranted = overlay,
             accessibilityEnabled = accessibility,
+            cameraGranted = camera,
         )
     }
 
@@ -152,7 +165,7 @@ object SystemDiagnosticsReader {
             appendLine("Bateria: ${diag.batteryStatus}")
             appendLine("Rede: ${diag.networkStatus}")
             appendLine("Armazenamento: ${diag.storageFreeBucket}")
-            appendLine("Permissões ativas: ${diag.grantedPermissionsCount}/2")
+            appendLine("Permissões ativas: ${diag.grantedPermissionsCount}/3")
             appendLine("Skills ativas: $activeSkills/$totalSkills")
             appendLine("Chaves/segredos incluídos: nenhum")
         }

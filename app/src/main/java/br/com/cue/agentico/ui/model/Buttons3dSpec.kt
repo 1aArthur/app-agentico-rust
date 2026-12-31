@@ -51,13 +51,21 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Web
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.ImageSearch
+import androidx.compose.material.icons.rounded.ScreenShare
+import androidx.compose.material.icons.rounded.Screenshot
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.ui.graphics.vector.ImageVector
 import br.com.cue.agentico.core.SpecConstants
 
 /**
  * Port de `crates/agent-3d/src/buttons3d.rs` e `icons3d.rs`.
- * Todos os 20 botões das Zonas 1 e 2 + os 32 ícones das Skills.
+ * Todos os 20 botões das Zonas 1 e 2 + os 40 ícones das Skills.
  */
 enum class ButtonKind {
     ROUTINE,
@@ -175,6 +183,14 @@ object Buttons3dCatalog {
         "hardening-advisor" -> Icons.Rounded.GppGood
         "red-team-tabletop" -> Icons.Rounded.BugReport
         "supply-chain-guard" -> Icons.Rounded.VerifiedUser
+        "vision-image-analyzer" -> Icons.Rounded.ImageSearch
+        "realtime-camera-reader" -> Icons.Rounded.Videocam
+        "realtime-ocr-extractor" -> Icons.Rounded.DocumentScanner
+        "ui-screenshot-auditor" -> Icons.Rounded.Screenshot
+        "chart-diagram-reader" -> Icons.Rounded.BarChart
+        "document-visual-summary" -> Icons.Rounded.Description
+        "screen-share-reader" -> Icons.Rounded.ScreenShare
+        "agentic-screen-copilot" -> Icons.Rounded.SmartToy
         else -> Icons.Rounded.Inventory2
     }
 }

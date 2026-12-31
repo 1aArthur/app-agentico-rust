@@ -21,4 +21,9 @@
     <string name="overlay_control_stop_description">Parar o passo atual agora</string>
     <string name="overlay_control_cancel_description">Cancelar a tarefa e descartar os passos pendentes</string>
     <string name="overlay_control_unavailable" tools:ignore="Typos">Controle indisponível no momento</string>
+    <string name="screen_share_channel_name">Leitura de Tela (AnyClick)</string>
+    <string name="screen_share_channel_desc">Mostra quando o compartilhamento de tela oficial está ativo para análise visual.</string>
+    <string name="screen_share_notif_title">Compartilhamento de tela ativo</string>
+    <string name="screen_share_notif_text">AnyClick Agent pode ler quadros da tela enquanto esta sessão estiver aberta.</string>
+    <string name="screen_share_notif_stop">Parar leitura</string>
 </resources>

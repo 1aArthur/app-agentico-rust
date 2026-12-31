@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TravelExplore
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -497,9 +498,19 @@ fun ExecutionZoneScreen(
                 SculptedPanel(highlightBorder = CrimsonBright.copy(alpha = 0.55f)) {
                     SectionHeader(
                         title = "Skills Especializadas (${state.skills.size})",
-                        subtitle = "Acesso rápido · Autônomo, Playwright, REA, Cyber, OSINT e Defesa",
+                        subtitle = "Visão ao vivo, Autônomo, Playwright, REA, Cyber, OSINT e Defesa",
                     )
                     Spacer(modifier = Modifier.height(10.dp))
+                    ActionButton3dCompact(
+                        label = "Visão & Tempo Real",
+                        icon = Icons.Rounded.Videocam,
+                        onClick = { onOpenSkillCategory(SkillCategory.VISION) },
+                        tint = CrimsonBright,
+                        reduceMotion = state.reduceMotion,
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "home_skill_vision",
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),

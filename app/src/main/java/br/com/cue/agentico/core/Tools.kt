@@ -50,6 +50,9 @@ object ToolCatalog {
         TypedTool("osint_public_lookup", "Consulta somente leitura em fontes abertas públicas (DNS/CT/NVD)", true, true, TestedState.UNTESTED),
         TypedTool("log_triage_readonly", "Correlação defensiva de logs fornecidos manualmente pelo usuário", true, true, TestedState.UNTESTED),
         TypedTool("sbom_manifest_audit", "Auditoria declarativa de manifestos, permissões e dependências (SBOM)", true, true, TestedState.UNTESTED),
+        TypedTool("analyze_image_multimodal", "Android Photo Picker (PickVisualMedia) + payload HTTPS image_url para provedor com visão", true, true, TestedState.UNTESTED),
+        TypedTool("live_camera_frame_reader", "Camera2 API (Textura visível + intervalo explícito, encerrada em onPause)", true, true, TestedState.UNTESTED),
+        TypedTool("media_projection_screen_reader", "MediaProjectionManager + VirtualDisplay + ImageReader (FGS com consentimento do sistema)", true, true, TestedState.UNTESTED),
     )
 
     fun find(id: String): TypedTool? = catalog().firstOrNull { it.id == id }

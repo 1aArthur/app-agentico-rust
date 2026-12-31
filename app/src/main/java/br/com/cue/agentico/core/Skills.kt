@@ -1,10 +1,11 @@
 package br.com.cue.agentico.core
 
 /**
- * Categorias organizacionais para as 32 Skills modulares do AnyClick Agent.
+ * Categorias organizacionais para as 40 Skills modulares do AnyClick Agent.
  */
 enum class SkillCategory(val labelPt: String) {
     CORE("Núcleo"),
+    VISION("Visão & Tempo Real"),
     AUTONOMOUS("Autônomo"),
     BROWSER("Navegador"),
     REVERSE_ENG("REA"),
@@ -13,7 +14,7 @@ enum class SkillCategory(val labelPt: String) {
 }
 
 /**
- * Registro das 32 Skills modulares com manifesto completo.
+ * Registro das 40 Skills modulares com manifesto completo.
  * Skill desativada ou sem permissão mínima = incallável.
  */
 data class SkillManifest(
@@ -373,6 +374,91 @@ object SkillCatalog {
             minimumPermissions = emptyList(),
             runtimeNote = "Auditoria declarativa",
             promptTemplate = "Verifique riscos de cadeia de suprimentos, dependências desatualizadas e exposição de segredos em: ",
+        ),
+
+        // === Visão & Leitura em Tempo Real (6) ===
+        SkillManifest(
+            id = "vision-image-analyzer",
+            titlePt = "Análise de imagem",
+            purpose = "Interpreta fotos, capturas e elementos visuais anexados via provedor com visão",
+            category = SkillCategory.VISION,
+            allowedTools = listOf("analyze_image_multimodal"),
+            minimumPermissions = emptyList(),
+            runtimeNote = "Photo Picker + Provedor Visão",
+            promptTemplate = "Analise a imagem anexada em detalhes, destacando elementos principais, contexto e possíveis riscos ou erros: ",
+        ),
+        SkillManifest(
+            id = "realtime-camera-reader",
+            titlePt = "Leitura em tempo real (Câmera)",
+            purpose = "Analisa quadros da câmera visível por intervalo explícito ou toque, encerrando ao sair da tela",
+            category = SkillCategory.VISION,
+            allowedTools = listOf("live_camera_frame_reader", "analyze_image_multimodal"),
+            minimumPermissions = listOf("camera"),
+            requiresApproval = true,
+            runtimeNote = "Camera2 ao vivo + Visão",
+            promptTemplate = "Descreva objetivamente o que está visível agora neste quadro da câmera e destaque qualquer mudança relevante: ",
+        ),
+        SkillManifest(
+            id = "realtime-ocr-extractor",
+            titlePt = "OCR e extração de texto",
+            purpose = "Extrai texto visível, tabelas, códigos e rótulos em fotos ou quadros da câmera ao vivo",
+            category = SkillCategory.VISION,
+            allowedTools = listOf("analyze_image_multimodal", "live_camera_frame_reader"),
+            minimumPermissions = emptyList(),
+            runtimeNote = "Multimodal / Provedor Visão",
+            promptTemplate = "Extraia fielmente todo texto legível, números e tabelas desta imagem (omitindo dados sensíveis como senhas/cartões): ",
+        ),
+        SkillManifest(
+            id = "ui-screenshot-auditor",
+            titlePt = "Auditoria visual de UI",
+            purpose = "Avalia contraste, layout, alinhamento, acessibilidade e possíveis bugs em capturas de tela",
+            category = SkillCategory.VISION,
+            allowedTools = listOf("analyze_image_multimodal", "read_screen_or_state"),
+            minimumPermissions = emptyList(),
+            runtimeNote = "Multimodal / Design QA",
+            promptTemplate = "Faça uma auditoria visual desta interface (contraste, hierarquia, toque mínimo e bugs de layout): ",
+        ),
+        SkillManifest(
+            id = "chart-diagram-reader",
+            titlePt = "Leitura de gráficos e diagramas",
+            purpose = "Interpreta gráficos, fluxogramas, arquitetura de sistemas e esquemas técnicos em imagens",
+            category = SkillCategory.VISION,
+            allowedTools = listOf("analyze_image_multimodal"),
+            minimumPermissions = emptyList(),
+            runtimeNote = "Multimodal / Provedor Visão",
+            promptTemplate = "Interprete os eixos, tendências, conexões e conclusões principais deste gráfico ou diagrama: ",
+        ),
+        SkillManifest(
+            id = "document-visual-summary",
+            titlePt = "Resumo visual de documentos",
+            purpose = "Resume slides, faturas, recibos e páginas fotografadas sem persistir imagens em disco",
+            category = SkillCategory.VISION,
+            allowedTools = listOf("analyze_image_multimodal"),
+            minimumPermissions = emptyList(),
+            runtimeNote = "Memória volátil + Visão",
+            promptTemplate = "Resuma os pontos-chave, prazos, valores e ações recomendadas deste documento (mascarando dados pessoais): ",
+        ),
+        SkillManifest(
+            id = "screen-share-reader",
+            titlePt = "Compartilhamento de tela ao vivo",
+            purpose = "Lê quadros da tela compartilhada via diálogo oficial MediaProjection em tempo real ou sob demanda",
+            category = SkillCategory.VISION,
+            allowedTools = listOf("media_projection_screen_reader", "analyze_image_multimodal"),
+            minimumPermissions = emptyList(),
+            requiresApproval = true,
+            runtimeNote = "MediaProjection + Visão",
+            promptTemplate = "Leia esta captura da tela compartilhada e explique o estado atual, erros visíveis e o que merece atenção: ",
+        ),
+        SkillManifest(
+            id = "agentic-screen-copilot",
+            titlePt = "Copiloto visual de apps",
+            purpose = "Orienta o uso passo a passo do AnyClick e de outros apps usando tela compartilhada e acessibilidade",
+            category = SkillCategory.VISION,
+            allowedTools = listOf("media_projection_screen_reader", "read_screen_or_state", "analyze_image_multimodal"),
+            minimumPermissions = emptyList(),
+            requiresApproval = true,
+            runtimeNote = "MediaProjection + Acessibilidade",
+            promptTemplate = "Como copiloto do AnyClick Agent, olhe a tela compartilhada e indique exatamente onde tocar e qual próximo passo seguro executar: ",
         ),
     )
 

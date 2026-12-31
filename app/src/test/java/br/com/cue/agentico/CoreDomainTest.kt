@@ -634,4 +634,66 @@ class CoreDomainTest {
         assertEquals("Editor", insight.screenLabel)
         assertNull(insight.alertWarning)
     }
+
+    @Test
+    fun autoReasoningAndSystemIntentActions() {
+        val autoRes = ReasoningPolicy.resolve(
+            requested = ReasoningLevel.AUTO,
+            providerSupported = listOf(ReasoningLevel.LOW, ReasoningLevel.HIGH),
+        )
+        assertEquals(ReasoningLevel.AUTO, autoRes.effective)
+        assertNull(autoRes.effortParamToSend)
+        assertTrue(autoRes.uiLabel.contains("Auto"))
+
+        val autoWindow = BatchWindow.effective(BatchSize.Finite(10), ReasoningLevel.AUTO)
+        assertEquals(BatchWindow.Finite(10), autoWindow)
+
+        val wifiAction = AgenticPlanParser.parseProposedAction(
+            rawText = "[EXECUTAR]: OPEN_WIFI_SETTINGS | motivo=Abrir Wi-Fi | esperado=Tela Wi-Fi aberta",
+            groundedSnapshot = null,
+            proposalId = "wifi-1",
+        )!!
+        assertEquals(AgentActionType.OPEN_WIFI_SETTINGS, wifiAction.type)
+        assertTrue(wifiAction.type.isSystemIntentAction)
+        assertEquals(ActionRiskLevel.LOW, wifiAction.riskLevel)
+
+        val btAction = AgenticPlanParser.parseProposedAction(
+            rawText = "[EXECUTAR]: OPEN_BLUETOOTH_SETTINGS | motivo=Abrir Bluetooth",
+            groundedSnapshot = null,
+            proposalId = "bt-1",
+        )!!
+        assertEquals(AgentActionType.OPEN_BLUETOOTH_SETTINGS, btAction.type)
+        assertTrue(btAction.type.isSystemIntentAction)
+        assertEquals(ActionRiskLevel.LOW, btAction.riskLevel)
+
+        val settingsAction = AgenticPlanParser.parseProposedAction(
+            rawText = "[EXECUTAR]: OPEN_SETTINGS | motivo=Abrir ajustes",
+            groundedSnapshot = null,
+            proposalId = "set-1",
+        )!!
+        assertEquals(AgentActionType.OPEN_SETTINGS, settingsAction.type)
+        assertEquals(ActionRiskLevel.LOW, settingsAction.riskLevel)
+
+        val appAction = AgenticPlanParser.parseProposedAction(
+            rawText = "[EXECUTAR]: OPEN_APP | pkg=com.android.chrome | alvo=«Chrome» | motivo=Abrir navegador",
+            groundedSnapshot = null,
+            proposalId = "app-1",
+        )!!
+        assertEquals(AgentActionType.OPEN_APP, appAction.type)
+        assertEquals("com.android.chrome", appAction.targetPackage)
+        assertTrue(appAction.type.isSystemIntentAction)
+        assertEquals(ActionRiskLevel.LOW, appAction.riskLevel)
+
+        val shizukuMissing = br.com.cue.agentico.system.ShizukuSnapshot()
+        assertFalse(shizukuMissing.isReady)
+        assertEquals("Shizuku não instalado", shizukuMissing.privilegeModeLabelPt)
+        val shizukuAdb = br.com.cue.agentico.system.ShizukuSnapshot(
+            installed = true,
+            binderAlive = true,
+            permissionGranted = true,
+            uid = 2000,
+        )
+        assertTrue(shizukuAdb.isReady)
+        assertEquals("Conectado · ADB (shell)", shizukuAdb.privilegeModeLabelPt)
+    }
 }

@@ -1,8 +1,10 @@
 package br.com.cue.agentico.ui.model
 
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import br.com.cue.agentico.ActionExecutionResult
@@ -79,6 +81,8 @@ import br.com.cue.agentico.system.PersistedPreferences
 import br.com.cue.agentico.system.PreferencesRepository
 import br.com.cue.agentico.system.ProviderCallResult
 import br.com.cue.agentico.system.SecureKeyStore
+import br.com.cue.agentico.system.ShizukuBridge
+import br.com.cue.agentico.system.ShizukuSnapshot
 import br.com.cue.agentico.system.SystemDiagnosticsReader
 import br.com.cue.agentico.system.VoiceController
 import br.com.cue.agentico.system.VoiceUiSnapshot
@@ -143,6 +147,7 @@ data class AgentUiState(
     val liveVisionIntervalSec: Int = 5,
     val liveVisionSpeakReplies: Boolean = false,
     val screenShareSnapshot: ScreenShareSnapshot = ScreenShareSnapshot(),
+    val shizukuSnapshot: ShizukuSnapshot = ShizukuSnapshot(),
     val screenShareAutoEnabled: Boolean = false,
     val includeAppContextInScreenRead: Boolean = true,
     val screenAnalysisMode: ScreenAnalysisMode = ScreenAnalysisMode.COPILOT,
@@ -317,6 +322,19 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             AgentAccessibilityBridge.lastSnapshot.collect { snap ->
                 if (snap != null) {
                     _uiState.update { it.copy(lastGroundedSnapshot = snap) }
+                }
+            }
+        }
+        ShizukuBridge.attach(getApplication())
+        viewModelScope.launch {
+            ShizukuBridge.state.collect { snap ->
+                _uiState.update { state ->
+                    val updatedPerms = state.permissions.copy(shizukuGranted = snap.isReady)
+                    state.copy(
+                        shizukuSnapshot = snap,
+                        permissions = updatedPerms,
+                        statusBanner = snap.lastMessage?.takeIf { state.shizukuSnapshot.lastMessage != it } ?: state.statusBanner,
+                    )
                 }
             }
         }
@@ -510,6 +528,49 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun executeSystemIntentAction(action: ProposedAgentAction): ActionExecutionResult {
+        val ctx = getApplication<Application>()
+        return when (action.type) {
+            AgentActionType.OPEN_WIFI_SETTINGS -> runCatching {
+                ctx.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                ActionExecutionResult.Success("ACTION_WIFI_SETTINGS", "Configurações de Wi-Fi abertas.")
+            }.getOrElse {
+                ActionExecutionResult.Unavailable("Não foi possível abrir as configurações de Wi-Fi.")
+            }
+            AgentActionType.OPEN_BLUETOOTH_SETTINGS -> runCatching {
+                ctx.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                ActionExecutionResult.Success("ACTION_BLUETOOTH_SETTINGS", "Configurações de Bluetooth abertas.")
+            }.getOrElse {
+                ActionExecutionResult.Unavailable("Não foi possível abrir as configurações de Bluetooth.")
+            }
+            AgentActionType.OPEN_SETTINGS -> runCatching {
+                ctx.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                ActionExecutionResult.Success("ACTION_SETTINGS", "Configurações do Android abertas.")
+            }.getOrElse {
+                ActionExecutionResult.Unavailable("Não foi possível abrir as Configurações.")
+            }
+            AgentActionType.OPEN_APP -> {
+                val pkg = action.targetPackage?.trim().orEmpty()
+                if (pkg.isEmpty()) {
+                    ActionExecutionResult.TargetNotFound("Pacote do app não especificado para abertura.")
+                } else {
+                    val launchIntent = runCatching { ctx.packageManager.getLaunchIntentForPackage(pkg) }.getOrNull()
+                    if (launchIntent == null) {
+                        ActionExecutionResult.TargetNotFound("App «$pkg» não encontrado ou sem tela inicial.")
+                    } else {
+                        runCatching {
+                            ctx.startActivity(launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            ActionExecutionResult.Success("launchIntent", "App «$pkg» aberto.")
+                        }.getOrElse {
+                            ActionExecutionResult.Unavailable("Falha ao abrir o app «$pkg».")
+                        }
+                    }
+                }
+            }
+            else -> ActionExecutionResult.Unavailable("Ação não suportada via Intent.")
+        }
+    }
+
     private fun observeControlBridge() {
         // Drena comandos e prompts pendentes enviados enquanto a Activity estava em segundo plano
         val initialCommands = AgentControlBridge.drainPending()
@@ -559,14 +620,38 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshSystemState() {
         val ctx = getApplication<Application>()
+        val shizuku = ShizukuBridge.refresh(ctx)
         val perms = SystemDiagnosticsReader.readPermissions(ctx)
         val diag = SystemDiagnosticsReader.readSummary(ctx)
         _uiState.update {
             it.copy(
                 permissions = perms,
                 diagnostics = diag,
+                shizukuSnapshot = shizuku,
                 overlayServiceRunning = it.overlayServiceRunning && perms.overlayGranted,
             )
+        }
+    }
+
+    fun requestShizukuPermission() {
+        val ctx = getApplication<Application>()
+        val message = ShizukuBridge.requestPermission(ctx)
+        val snap = ShizukuBridge.refresh(ctx, message = message)
+        _uiState.update {
+            it.copy(
+                shizukuSnapshot = snap,
+                permissions = it.permissions.copy(shizukuGranted = snap.isReady),
+                statusBanner = message,
+            )
+        }
+    }
+
+    fun openShizukuApp() {
+        val opened = ShizukuBridge.openManagerApp(getApplication())
+        if (!opened) {
+            _uiState.update {
+                it.copy(statusBanner = "App Shizuku não encontrado neste dispositivo.")
+            }
         }
     }
 
@@ -958,7 +1043,11 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         val beforePkg = _uiState.value.lastGroundedSnapshot?.packageName
         val beforeCount = _uiState.value.lastGroundedSnapshot?.elements?.size ?: 0
         val beforeLabels = _uiState.value.lastGroundedSnapshot?.elements?.map { it.label }?.toSet().orEmpty()
-        val result = AgentAccessibilityBridge.executeApprovedAction(action = action, allowGestureFallback = true)
+        val result = if (action.type.isSystemIntentAction) {
+            executeSystemIntentAction(action)
+        } else {
+            AgentAccessibilityBridge.executeApprovedAction(action = action, allowGestureFallback = true)
+        }
         val recordId = UUID.randomUUID().toString()
         val stepNo = _uiState.value.actionHistory.size + 1
 
@@ -1013,7 +1102,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         if (record.succeeded && _uiState.value.autoVerifyAfterAction &&
-            action.type != AgentActionType.DONE && action.type != AgentActionType.WAIT
+            action.type != AgentActionType.DONE && action.type != AgentActionType.WAIT &&
+            (!action.type.isSystemIntentAction || _uiState.value.accessibilityConnected)
         ) {
             viewModelScope.launch {
                 delay(850L)
@@ -1033,6 +1123,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                         assistantConfig = state.assistantConfig.copy(visualState = AssistantVisualState.COMPLETED),
                         statusBanner = if (changed) {
                             "Ação verificada: a tela mudou conforme esperado."
+                        } else if (action.type.isSystemIntentAction) {
+                            record.detailPt
                         } else {
                             "Ação enviada (sem mudança detectada na árvore — releia a tela)."
                         },
@@ -1217,13 +1309,32 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         requestJob?.cancel()
         requestJob = viewModelScope.launch {
             val precision = _uiState.value.precisionConfig.normalized()
+            val liveState = _uiState.value
+            val effectiveGroundedSnap = groundedSnapshotForProposal ?: if (
+                liveState.fuseAccessibilityTree && liveState.accessibilityConnected && !fromLiveVision
+            ) {
+                AgentAccessibilityBridge.readGroundedSnapshot(allowWithoutSession = true)?.also { snap ->
+                    _uiState.update { it.copy(lastGroundedSnapshot = snap) }
+                }
+            } else {
+                liveState.lastGroundedSnapshot
+            }
             val mergedSystemPrompt = buildString {
                 if (precision.strictGrounding) {
                     appendLine(
                         StudioSystemPromptBuilder.buildPrecisionSystemPrompt(
                             enableToolLoop = precision.autoToolLoop && !fromLiveVision,
+                            enableDeviceActions = true,
                         ),
                     )
+                } else {
+                    appendLine(
+                        "Quando o usuário pedir para executar uma ação no celular, responda incluindo uma linha no formato: [EXECUTAR]: <TIPO> | id=<el_X opcional> | pkg=<pacote se OPEN_APP> | alvo=«nome» | motivo=<curto> | esperado=<resultado> | confianca=<0..1>. Tipos permitidos: OPEN_WIFI_SETTINGS, OPEN_BLUETOOTH_SETTINGS, OPEN_SETTINGS, OPEN_APP, CLICK_ELEMENT, SCROLL_FORWARD, SCROLL_BACKWARD, NAVIGATE_BACK, OPEN_HOME, WAIT, DONE.",
+                    )
+                }
+                if (!fromScreenShare && liveState.fuseAccessibilityTree && effectiveGroundedSnap != null) {
+                    appendLine()
+                    appendLine(effectiveGroundedSnap.toPromptBlock(maxItems = 24))
                 }
                 transientSystemPrompt?.trim()?.takeIf { it.isNotEmpty() }?.let {
                     if (isNotEmpty()) appendLine()
@@ -1317,15 +1428,11 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         null
                     }
-                    val parsedProposal = if (fromScreenShare) {
-                        AgenticPlanParser.parseProposedAction(
-                            rawText = result.text,
-                            groundedSnapshot = groundedSnapshotForProposal ?: _uiState.value.lastGroundedSnapshot,
-                            proposalId = UUID.randomUUID().toString(),
-                        )
-                    } else {
-                        null
-                    }
+                    val parsedProposal = AgenticPlanParser.parseProposedAction(
+                        rawText = result.text,
+                        groundedSnapshot = effectiveGroundedSnap ?: _uiState.value.lastGroundedSnapshot,
+                        proposalId = UUID.randomUUID().toString(),
+                    )
                     val replyMsg = ChatMessage(
                         id = UUID.randomUUID().toString(),
                         role = MessageRole.ASSISTANT,
@@ -1600,10 +1707,15 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     fun setReasoning(level: ReasoningLevel) {
         _uiState.update {
             val newWindow = BatchWindow.effective(it.batchSize, level)
+            val banner = if (level == ReasoningLevel.AUTO) {
+                "Raciocínio: Auto (dinâmico do modelo) · lote efetivo: ${newWindow.displayValue()}"
+            } else {
+                "Raciocínio: ${level.labelPt} · lote efetivo: ${newWindow.displayValue()}"
+            }
             it.copy(
                 reasoning = level,
                 batchTracker = it.batchTracker.copy(window = newWindow),
-                statusBanner = "Raciocínio: ${level.labelPt} · lote efetivo: ${newWindow.displayValue()}",
+                statusBanner = banner,
             )
         }
         persistPreferences()
@@ -2017,6 +2129,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         fastPreviewJob?.cancel()
         requestJob?.cancel()
         providerClient.cancelActive()
+        ShizukuBridge.detach()
         voiceController.release()
         super.onCleared()
     }

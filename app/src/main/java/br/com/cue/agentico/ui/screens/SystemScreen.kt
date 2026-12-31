@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ScreenShare
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -140,9 +141,10 @@ fun SystemScreen(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 PermissionRow(
-                    title = "Câmera (CAMERA)",
-                    description = "Leitura visual em tempo real sob demanda — fecha ao sair da tela",
+                    title = "Câmera (CAMERA · Opcional)",
+                    description = "Opcional para leitura visual pela câmera — tela compartilhada não precisa dela",
                     granted = state.permissions.cameraGranted,
+                    optional = true,
                     reduceMotion = state.reduceMotion,
                     icon = Icons.Rounded.CameraAlt,
                     onOpenSettings = { SystemDiagnosticsReader.openAppDetailsSettings(context) },
@@ -203,6 +205,96 @@ fun SystemScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 testTag = "system_stop_screen_share_button",
                             )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                val shizuku = state.shizukuSnapshot
+                val shizukuAccent = when {
+                    shizuku.isReady -> ConfirmEmerald
+                    shizuku.binderAlive -> WarningAmber
+                    else -> IceSilver
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = PanelSurfacePress,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (shizuku.isReady) ConfirmEmerald.copy(alpha = 0.45f) else PanelEdgeLight.copy(alpha = 0.3f),
+                    ),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Terminal,
+                                    contentDescription = null,
+                                    tint = shizukuAccent,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    "Shizuku (Opcional · API_V23)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = LuminousWhite,
+                                )
+                            }
+                            StatusPill(
+                                text = when {
+                                    shizuku.isReady -> "Ativa"
+                                    shizuku.binderAlive -> "Autorizar"
+                                    else -> "Opcional"
+                                },
+                                dotColor = shizukuAccent,
+                                animated = !state.reduceMotion && shizuku.isReady,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "${shizuku.privilegeModeLabelPt} · integração oficial via ShizukuProvider (sem shell livre).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MutedSteel,
+                        )
+                        shizuku.lastMessage?.takeIf { it.isNotBlank() }?.let { msg ->
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = IceSilver,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ActionButton3dCompact(
+                                label = when {
+                                    shizuku.isReady -> "Permissão ativa"
+                                    shizuku.binderAlive -> "Autorizar Shizuku"
+                                    else -> "Pedir permissão"
+                                },
+                                onClick = { viewModel.requestShizukuPermission() },
+                                tint = shizukuAccent,
+                                reduceMotion = state.reduceMotion,
+                                modifier = Modifier.weight(1f),
+                                testTag = "system_request_shizuku_button",
+                            )
+                            if (shizuku.installed) {
+                                ActionButton3dCompact(
+                                    label = "Abrir app",
+                                    onClick = { viewModel.openShizukuApp() },
+                                    tint = AccentCyan,
+                                    reduceMotion = state.reduceMotion,
+                                    modifier = Modifier.width(116.dp),
+                                    testTag = "system_open_shizuku_button",
+                                )
+                            }
                         }
                     }
                 }
@@ -285,9 +377,9 @@ fun SystemScreen(
                             modifier = Modifier.weight(1f),
                         )
                         MetricCell(
-                            label = "Permissões",
-                            value = "${diag.grantedPermissionsCount}/3",
-                            accent = if (diag.grantedPermissionsCount == 3) ConfirmEmerald else WarningAmber,
+                            label = "Permissões principais",
+                            value = "${diag.grantedPermissionsCount}/2",
+                            accent = if (diag.grantedPermissionsCount >= 2) ConfirmEmerald else WarningAmber,
                             reduceMotion = state.reduceMotion,
                             modifier = Modifier.weight(1f),
                         )
@@ -324,6 +416,8 @@ fun SystemScreen(
                                 diag = diag,
                                 activeSkills = activeSkills,
                                 totalSkills = state.skills.size,
+                                cameraGranted = state.permissions.cameraGranted,
+                                shizukuLabel = state.shizukuSnapshot.privilegeModeLabelPt,
                             )
                             runCatching {
                                 val intent = Intent(Intent.ACTION_SEND).apply {
@@ -426,9 +520,15 @@ private fun PermissionRow(
     description: String,
     granted: Boolean,
     reduceMotion: Boolean,
+    optional: Boolean = false,
     icon: ImageVector = Icons.Rounded.AccessibilityNew,
     onOpenSettings: () -> Unit,
 ) {
+    val accent = when {
+        granted -> ConfirmEmerald
+        optional -> IceSilver
+        else -> WarningAmber
+    }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = PanelSurfacePress,
@@ -448,25 +548,33 @@ private fun PermissionRow(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = if (granted) ConfirmEmerald else WarningAmber,
+                        tint = accent,
                         modifier = Modifier.size(20.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(title, style = MaterialTheme.typography.titleSmall, color = LuminousWhite)
                 }
                 StatusPill(
-                    text = if (granted) "Ativa" else "Inativa",
-                    dotColor = if (granted) ConfirmEmerald else WarningAmber,
-                    animated = !reduceMotion,
+                    text = when {
+                        granted -> "Ativa"
+                        optional -> "Opcional"
+                        else -> "Inativa"
+                    },
+                    dotColor = accent,
+                    animated = !reduceMotion && !optional,
                 )
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(description, style = MaterialTheme.typography.bodySmall, color = MutedSteel)
             Spacer(modifier = Modifier.height(8.dp))
             ActionButton3dCompact(
-                label = if (granted) "Gerenciar nas Configurações" else "Abrir Configurações",
+                label = when {
+                    granted -> "Gerenciar nas Configurações"
+                    optional -> "Ativar câmera (opcional)"
+                    else -> "Abrir Configurações"
+                },
                 onClick = onOpenSettings,
-                tint = if (granted) ConfirmEmerald else WarningAmber,
+                tint = accent,
                 reduceMotion = reduceMotion,
                 modifier = Modifier.fillMaxWidth(),
             )

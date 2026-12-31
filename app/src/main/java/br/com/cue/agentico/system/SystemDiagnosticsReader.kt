@@ -24,16 +24,21 @@ data class PermissionSnapshot(
     val overlayGranted: Boolean,
     val accessibilityEnabled: Boolean,
     val cameraGranted: Boolean = false,
+    val shizukuGranted: Boolean = false,
 ) {
     fun grantedPermissionIds(): Set<String> = buildSet {
         if (overlayGranted) add("system_alert_window")
         if (accessibilityEnabled) add("accessibility_service")
         if (cameraGranted) add("camera")
+        if (shizukuGranted) add("shizuku")
     }
 
-    fun grantedCount(): Int =
+    fun requiredGrantedCount(): Int =
         (if (overlayGranted) 1 else 0) +
-            (if (accessibilityEnabled) 1 else 0) +
+            (if (accessibilityEnabled) 1 else 0)
+
+    fun grantedCount(): Int =
+        requiredGrantedCount() +
             (if (cameraGranted) 1 else 0)
 }
 
@@ -45,10 +50,12 @@ object SystemDiagnosticsReader {
             context,
             Manifest.permission.CAMERA,
         ) == PackageManager.PERMISSION_GRANTED
+        val shizuku = runCatching { ShizukuBridge.refresh(context).isReady }.getOrDefault(false)
         return PermissionSnapshot(
             overlayGranted = overlay,
             accessibilityEnabled = accessibility,
             cameraGranted = camera,
+            shizukuGranted = shizuku,
         )
     }
 
@@ -78,7 +85,7 @@ object SystemDiagnosticsReader {
             networkStatus = network,
             storageFreeBucket = storage,
             osVersion = os,
-            grantedPermissionsCount = perms.grantedCount(),
+            grantedPermissionsCount = perms.requiredGrantedCount(),
             appVersion = BuildConfig.VERSION_NAME,
         )
     }
@@ -157,7 +164,13 @@ object SystemDiagnosticsReader {
         safeStart(context, intent, null)
     }
 
-    fun buildShareableReport(diag: DiagnosticSummary, activeSkills: Int, totalSkills: Int): String =
+    fun buildShareableReport(
+        diag: DiagnosticSummary,
+        activeSkills: Int,
+        totalSkills: Int,
+        cameraGranted: Boolean = false,
+        shizukuLabel: String? = null,
+    ): String =
         buildString {
             appendLine("AnyClick Agent — Diagnóstico Local (somente leitura)")
             appendLine("Versão: ${diag.appVersion}")
@@ -165,7 +178,9 @@ object SystemDiagnosticsReader {
             appendLine("Bateria: ${diag.batteryStatus}")
             appendLine("Rede: ${diag.networkStatus}")
             appendLine("Armazenamento: ${diag.storageFreeBucket}")
-            appendLine("Permissões ativas: ${diag.grantedPermissionsCount}/3")
+            appendLine("Permissões principais ativas: ${diag.grantedPermissionsCount}/2")
+            appendLine("Câmera (opcional): ${if (cameraGranted) "ativa" else "não concedida"}")
+            shizukuLabel?.let { appendLine("Shizuku (opcional): $it") }
             appendLine("Skills ativas: $activeSkills/$totalSkills")
             appendLine("Chaves/segredos incluídos: nenhum")
         }

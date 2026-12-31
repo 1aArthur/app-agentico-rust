@@ -260,7 +260,14 @@ class ScreenShareVisionService : Service() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                startForegroundCompat()
+                val fgsResult = runCatching { startForegroundCompat() }
+                if (fgsResult.isFailure) {
+                    val reason = fgsResult.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+                        ?: "erro de serviço em primeiro plano"
+                    ScreenShareBridge.detach("Falha ao iniciar captura de tela: $reason")
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 startProjection(resultCode, resultData)
             }
         }
@@ -282,7 +289,7 @@ class ScreenShareVisionService : Service() {
     }
 
     private fun startProjection(resultCode: Int, resultData: Intent) {
-        releaseCapture(null, keepForeground = true)
+        releaseCapture(error = null, keepForeground = true, notifyDetach = false)
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
         if (manager == null) {
             ScreenShareBridge.detach("MediaProjectionManager indisponível.")
@@ -511,11 +518,23 @@ class ScreenShareVisionService : Service() {
     ): ScreenCaptureOutcome {
         // Caso o buffer passivo ainda esteja vazio, tenta puxar imediatamente do reader
         if (latestCachedFrame == null) {
-            val image = synchronized(readerLock) {
-                runCatching { imageReader?.acquireLatestImage() }.getOrNull()
-            }
-            if (image != null) {
-                ingestImage(image, System.currentTimeMillis())
+            val attempts = if (manualTrigger) 4 else 1
+            for (attempt in 0 until attempts) {
+                val image = synchronized(readerLock) {
+                    runCatching { imageReader?.acquireLatestImage() }.getOrNull()
+                }
+                if (image != null) {
+                    ingestImage(image, System.currentTimeMillis())
+                    if (latestCachedFrame != null) break
+                }
+                if (attempt + 1 < attempts) {
+                    try {
+                        Thread.sleep(150L)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        break
+                    }
+                }
             }
         }
 
@@ -663,7 +682,11 @@ class ScreenShareVisionService : Service() {
             .build()
     }
 
-    private fun releaseCapture(error: String?, keepForeground: Boolean = false) {
+    private fun releaseCapture(
+        error: String?,
+        keepForeground: Boolean = false,
+        notifyDetach: Boolean = true,
+    ) {
         synchronized(frameLock) {
             latestCachedFrame = null
             lastAnalyzedSignature = null
@@ -685,7 +708,9 @@ class ScreenShareVisionService : Service() {
         if (!keepForeground) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         }
-        ScreenShareBridge.detach(error)
+        if (notifyDetach) {
+            ScreenShareBridge.detach(error)
+        }
     }
 
     override fun onDestroy() {

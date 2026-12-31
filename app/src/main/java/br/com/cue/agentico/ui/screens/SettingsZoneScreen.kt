@@ -128,7 +128,7 @@ fun SettingsZoneScreen(
             SculptedPanel {
                 SectionHeader(
                     title = "Esforço de raciocínio",
-                    subtitle = "Padrão Máximo · custo nunca reduz ou bloqueia",
+                    subtitle = "Auto (dinâmico), Baixo, Médio, Alto ou Máximo · custo nunca reduz ou bloqueia",
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 FlowRow(
@@ -150,7 +150,11 @@ fun SettingsZoneScreen(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "${res.uiLabel} · budget ${state.reasoning.thinkingBudgetTokens} tok · até ${state.reasoning.maxPlanSteps} passos · ${state.reasoning.selfChecks} autoverificações · ${state.reasoning.maxRetriesTotal} tentativas totais",
+                    text = if (state.reasoning == ReasoningLevel.AUTO) {
+                        "${res.uiLabel} · o modelo decide dinamicamente a profundidade (sem parâmetro fixo)"
+                    } else {
+                        "${res.uiLabel} · budget ${state.reasoning.thinkingBudgetTokens} tok · até ${state.reasoning.maxPlanSteps} passos · ${state.reasoning.selfChecks} autoverificações · ${state.reasoning.maxRetriesTotal} tentativas totais"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = IceSilver,
                 )

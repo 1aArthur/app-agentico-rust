@@ -1,8 +1,8 @@
 package br.com.cue.agentico.core
 
 /**
- * Níveis de raciocínio Baixo/Médio/Alto/Máximo (ortogonais ao timing).
- * Padrão efetivo: Máximo. Custo nunca é fator de decisão.
+ * Níveis de raciocínio Auto/Baixo/Médio/Alto/Máximo (ortogonais ao timing).
+ * Padrão efetivo: Máximo (ou Auto quando escolhido pelo usuário). Custo nunca é fator de decisão.
  */
 enum class ReasoningLevel(
     val labelPt: String,
@@ -12,6 +12,14 @@ enum class ReasoningLevel(
     val selfChecks: Int,
     val maxRetriesTotal: Int,
 ) {
+    AUTO(
+        labelPt = "Auto",
+        effortParam = "auto",
+        thinkingBudgetTokens = SpecConstants.REASONING_HIGH_THINKING_BUDGET_TOKENS,
+        maxPlanSteps = SpecConstants.REASONING_HIGH_MAX_PLAN_STEPS,
+        selfChecks = SpecConstants.REASONING_MEDIUM_SELF_CHECKS,
+        maxRetriesTotal = SpecConstants.REASONING_HIGH_MAX_RETRIES_TOTAL,
+    ),
     LOW(
         labelPt = "Baixo",
         effortParam = "low",
@@ -67,6 +75,12 @@ object ReasoningPolicy {
         requested: ReasoningLevel,
         providerSupported: List<ReasoningLevel>,
     ): ReasoningResolution = when {
+        requested == ReasoningLevel.AUTO -> ReasoningResolution(
+            requested = ReasoningLevel.AUTO,
+            effective = ReasoningLevel.AUTO,
+            effortParamToSend = null,
+            uiLabel = "Raciocínio: Auto (dinâmico do modelo)",
+        )
         providerSupported.contains(requested) -> ReasoningResolution(
             requested = requested,
             effective = requested,

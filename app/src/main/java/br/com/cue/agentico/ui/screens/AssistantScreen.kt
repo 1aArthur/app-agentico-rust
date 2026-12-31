@@ -54,7 +54,9 @@ import androidx.compose.material.icons.rounded.ScreenShare
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -88,11 +90,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import br.com.cue.agentico.ScreenShareVisionService
+import br.com.cue.agentico.core.ActionRiskLevel
 import br.com.cue.agentico.core.AssistantDisplayMode
 import br.com.cue.agentico.core.AssistantVisualState
 import br.com.cue.agentico.core.ChatMessage
 import br.com.cue.agentico.core.ImageAttachment
 import br.com.cue.agentico.core.MessageRole
+import br.com.cue.agentico.core.ProposedAgentAction
 import br.com.cue.agentico.core.SpecConstants
 import br.com.cue.agentico.core.VisionAttachmentPolicy
 import br.com.cue.agentico.system.ImageAttachmentEncoder
@@ -139,7 +143,7 @@ fun AssistantScreen(
     val promptDraft = state.assistantPromptDraft
     var dragOffsetX by remember { mutableFloatStateOf(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    var liveSourceIsScreen by rememberSaveable { mutableStateOf(false) }
+    var liveSourceIsScreen by rememberSaveable { mutableStateOf(true) }
     val cfg = state.assistantConfig
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
@@ -271,11 +275,21 @@ fun AssistantScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            StatusPill(
-                                text = "${cfg.visualState.labelPt} (${cfg.visualState.wireKey})",
-                                dotColor = visualStateColor(cfg.visualState),
-                                animated = !state.reduceMotion,
+                            val modelInUse = state.isGenerating || cfg.visualState in setOf(
+                                AssistantVisualState.LISTENING,
+                                AssistantVisualState.TRANSCRIBING,
+                                AssistantVisualState.THINKING,
+                                AssistantVisualState.EXECUTING,
+                                AssistantVisualState.WAITING_APPROVAL,
+                                AssistantVisualState.SPEAKING,
                             )
+                            AnimatedVisibility(visible = modelInUse) {
+                                StatusPill(
+                                    text = cfg.visualState.labelPt,
+                                    dotColor = visualStateColor(cfg.visualState),
+                                    animated = !state.reduceMotion,
+                                )
+                            }
                             if (state.provider.supportsVision) {
                                 StatusPill(
                                     text = "Visão",
@@ -558,6 +572,18 @@ fun AssistantScreen(
                                         )
                                     }
                                 }
+                            }
+
+                            state.pendingProposedAction?.let { action ->
+                                Spacer(modifier = Modifier.height(10.dp))
+                                InlinePendingActionCard(
+                                    action = action,
+                                    accessibilityConnected = state.accessibilityConnected,
+                                    sensitiveScreen = state.sensitiveScreen,
+                                    reduceMotion = state.reduceMotion,
+                                    onApproveExecute = { viewModel.approveAndExecuteProposedAction() },
+                                    onDismiss = { viewModel.dismissProposedAction() },
+                                )
                             }
 
                             Spacer(modifier = Modifier.height(10.dp))
@@ -845,7 +871,7 @@ fun AssistantScreen(
                                             modifier = Modifier.size(16.dp),
                                         )
                                     },
-                                    label = { Text("Câmera ao vivo") },
+                                    label = { Text("Câmera (opcional)") },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = CrimsonAccent.copy(alpha = 0.25f),
                                         selectedLabelColor = LuminousWhite,
@@ -958,12 +984,12 @@ fun AssistantScreen(
             }
         }
 
-        // Controles de aparência do Overlay (borda 4–10dp, transparência, tamanho, estados)
+        // Controles de aparência do Overlay (borda 4–10dp, transparência, tamanho)
         item {
             StaggeredEntrance(index = 2, reduceMotion = state.reduceMotion) {
             SculptedPanel {
                 SectionHeader(
-                    title = "Aparência e Estados (Overlay)",
+                    title = "Aparência (Overlay)",
                     subtitle = "Borda branca periférica ${cfg.borderWidthDp}dp (4–10dp) · faixa 24dp",
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -986,21 +1012,6 @@ fun AssistantScreen(
                     onValueChange = { viewModel.updateAssistantAppearance(scale = it) },
                     valueRange = 0.8f..1.35f,
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text("Estados sincronizados (11 estados):", style = MaterialTheme.typography.labelSmall, color = MutedSteel)
-                Spacer(modifier = Modifier.height(4.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    AssistantVisualState.entries.forEach { st ->
-                        FilterChip(
-                            selected = cfg.visualState == st,
-                            onClick = { viewModel.setAssistantVisualState(st) },
-                            label = { Text(st.labelPt) },
-                        )
-                    }
-                }
             }
             }
         }
@@ -1009,12 +1020,14 @@ fun AssistantScreen(
     if (state.studioOpen) {
         MiniStudioSheet(
             precisionConfig = state.precisionConfig,
+            selectedReasoning = state.reasoning,
             consoleEntries = state.studioConsoleEntries,
             workspaceFiles = state.studioFiles,
             scratchpad = state.studioScratchpad,
             reduceMotion = state.reduceMotion,
             onDismiss = { viewModel.setStudioOpen(false) },
             onApplyPreset = { preset -> viewModel.applyPrecisionPreset(preset) },
+            onSelectReasoning = { level -> viewModel.setReasoning(level) },
             onUpdatePrecision = { transform -> viewModel.updatePrecisionConfig(transform) },
             onExecuteCommand = { cmd -> viewModel.executeStudioCommand(cmd) },
             onClearConsole = { viewModel.clearStudioConsole() },
@@ -1022,6 +1035,105 @@ fun AssistantScreen(
             onReadFile = { name -> viewModel.readStudioFileIntoConsole(name) },
             onDeleteFile = { name -> viewModel.deleteStudioFile(name) },
         )
+    }
+}
+
+@Composable
+private fun InlinePendingActionCard(
+    action: ProposedAgentAction,
+    accessibilityConnected: Boolean,
+    sensitiveScreen: Boolean,
+    reduceMotion: Boolean,
+    onApproveExecute: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val accent = when (action.riskLevel) {
+        ActionRiskLevel.BLOCKED_SENSITIVE -> DestructiveEdge
+        ActionRiskLevel.REQUIRES_CONFIRMATION -> WarningAmber
+        ActionRiskLevel.LOW -> CrimsonAccent
+    }
+    val canRun = !sensitiveScreen &&
+        action.riskLevel != ActionRiskLevel.BLOCKED_SENSITIVE &&
+        (accessibilityConnected || action.type.isSystemIntentAction || action.type == br.com.cue.agentico.core.AgentActionType.DONE || action.type == br.com.cue.agentico.core.AgentActionType.WAIT)
+
+    Surface(
+        color = Color(0xFF2B0610),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.2.dp, accent.copy(alpha = 0.85f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("chat_pending_action_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = buildString {
+                        append("Ação sugerida: ${action.type.labelPt}")
+                        if (!action.targetLabel.isNullOrBlank()) append(" · «${action.targetLabel}»")
+                    },
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = LuminousWhite,
+                    modifier = Modifier.weight(1f),
+                )
+                StatusPill(
+                    text = action.riskLevel.labelPt,
+                    dotColor = accent,
+                    animated = false,
+                )
+            }
+            Text(
+                text = action.rationalePt,
+                style = MaterialTheme.typography.bodySmall,
+                color = IceSilver,
+            )
+            action.riskReasonPt?.let { warn ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(15.dp))
+                    Text(warn, style = MaterialTheme.typography.labelSmall, color = WarningAmber)
+                }
+            }
+            if (!canRun && action.riskLevel != ActionRiskLevel.BLOCKED_SENSITIVE && !accessibilityConnected && !action.type.isSystemIntentAction) {
+                Text(
+                    text = "Ative a Acessibilidade em Sistema para executar toques e rolagem na tela.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = WarningAmber,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ReliefButton3d(
+                    label = if (action.riskLevel == ActionRiskLevel.BLOCKED_SENSITIVE) "Bloqueado" else "Executar",
+                    icon = Icons.Rounded.TouchApp,
+                    kind = if (action.riskLevel == ActionRiskLevel.REQUIRES_CONFIRMATION) ButtonKind.ROUTINE else ButtonKind.CONFIRM,
+                    onClick = onApproveExecute,
+                    enabled = canRun,
+                    reduceMotion = reduceMotion,
+                    modifier = Modifier.weight(1f),
+                    testTag = "chat_approve_execute_button",
+                )
+                ActionButton3dCompact(
+                    label = "Recusar",
+                    icon = Icons.Rounded.Close,
+                    tint = DestructiveEdge,
+                    reduceMotion = reduceMotion,
+                    onClick = onDismiss,
+                    modifier = Modifier.width(108.dp),
+                    testTag = "chat_dismiss_action_button",
+                )
+            }
+        }
     }
 }
 

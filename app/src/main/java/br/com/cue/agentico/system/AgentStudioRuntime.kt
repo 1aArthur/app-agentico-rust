@@ -222,7 +222,8 @@ class AgentStudioRuntime(private val context: Context) {
                         appendLine("Bateria: ${d.batteryStatus}")
                         appendLine("Rede: ${d.networkStatus}")
                         appendLine("Armazenamento: ${d.storageFreeBucket}")
-                        append("Permissões: ${d.grantedPermissionsCount}/3")
+                        appendLine("Permissões principais: ${d.grantedPermissionsCount}/2 (câmera opcional)")
+                        append("Shizuku (opcional): ${ShizukuBridge.state.value.privilegeModeLabelPt}")
                     }
                 }
 

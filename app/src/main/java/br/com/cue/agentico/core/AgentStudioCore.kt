@@ -358,7 +358,10 @@ object StudioSystemPromptBuilder {
         "help" to "Mostra todos os comandos do ambiente",
     )
 
-    fun buildPrecisionSystemPrompt(enableToolLoop: Boolean): String = buildString {
+    fun buildPrecisionSystemPrompt(
+        enableToolLoop: Boolean,
+        enableDeviceActions: Boolean = true,
+    ): String = buildString {
         appendLine("Modo Alta Precisão ativo — AnyClick Agent.")
         appendLine("Regras obrigatórias de exatidão:")
         appendLine("- Responda sempre em português brasileiro (pt-BR), de forma verificável e objetiva.")
@@ -371,6 +374,13 @@ object StudioSystemPromptBuilder {
             appendLine("[FERRAMENTA]: nome | argumento")
             appendLine("Ferramentas disponíveis: calc, json_inspect, text_stats, regex_test (<padrao>::<texto>), base64_enc, base64_dec, hash_sha256, url_parse, ws_ls, ws_write (<arq>::<txt>), ws_read, ws_delete, scratch_set (<k>::<v>), scratch_get, scratch_list, diag_read, ui_tree, screen_frame, time_now.")
             appendLine("Após receber [RESULTADO_FERRAMENTA], entregue a resposta final clara e fundamentada.")
+        }
+        if (enableDeviceActions) {
+            appendLine()
+            appendLine("Quando o usuário pedir para EXECUTAR uma ação no celular (abrir Wi-Fi/Bluetooth/Configurações, voltar, ir para tela inicial, rolar, ou tocar em um botão visível na árvore de Acessibilidade), inclua UMA linha:")
+            appendLine("[EXECUTAR]: TIPO | id=el_X | alvo=«Rótulo» | pkg=pacote.opcional | motivo=por quê | esperado=estado esperado | confianca=0.90")
+            appendLine("Tipos permitidos: OPEN_WIFI_SETTINGS, OPEN_BLUETOOTH_SETTINGS, OPEN_SETTINGS, OPEN_APP, CLICK_ELEMENT, SCROLL_FORWARD, SCROLL_BACKWARD, NAVIGATE_BACK, OPEN_HOME, WAIT, DONE.")
+            appendLine("Prefira SEMPRE id=el_X da lista de elementos quando disponível. Nunca proponha clique em senhas, códigos 2FA, cartões, PIX ou pagamentos.")
         }
     }.trim()
 }

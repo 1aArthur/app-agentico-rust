@@ -90,8 +90,18 @@ enum class AgentActionType(val wireKey: String, val labelPt: String) {
     SCROLL_BACKWARD("SCROLL_BACKWARD", "Rolar para cima"),
     NAVIGATE_BACK("NAVIGATE_BACK", "Voltar"),
     OPEN_HOME("OPEN_HOME", "Tela inicial"),
+    OPEN_WIFI_SETTINGS("OPEN_WIFI_SETTINGS", "Abrir Wi-Fi"),
+    OPEN_BLUETOOTH_SETTINGS("OPEN_BLUETOOTH_SETTINGS", "Abrir Bluetooth"),
+    OPEN_SETTINGS("OPEN_SETTINGS", "Abrir Configurações"),
+    OPEN_APP("OPEN_APP", "Abrir aplicativo"),
     WAIT("WAIT", "Aguardar transição"),
-    DONE("DONE", "Meta concluída"),
+    DONE("DONE", "Meta concluída");
+
+    val isSystemIntentAction: Boolean
+        get() = this == OPEN_WIFI_SETTINGS ||
+            this == OPEN_BLUETOOTH_SETTINGS ||
+            this == OPEN_SETTINGS ||
+            this == OPEN_APP
 }
 
 enum class ActionRiskLevel(val labelPt: String) {
@@ -175,7 +185,7 @@ object ActionSafetyGate {
         targetPackage: String?,
         elementBlocked: Boolean = false,
     ): Pair<ActionRiskLevel, String?> {
-        if (type == AgentActionType.DONE || type == AgentActionType.WAIT) {
+        if (type == AgentActionType.DONE || type == AgentActionType.WAIT || type.isSystemIntentAction) {
             return ActionRiskLevel.LOW to null
         }
         if (isProtectedPackage(targetPackage) && type == AgentActionType.CLICK_ELEMENT) {
@@ -195,6 +205,7 @@ object ActionSafetyGate {
  * Parser e validador anti-alucinação para propostas `[EXECUTAR]:` devolvidas pela IA.
  */
 object AgenticPlanParser {
+    private val PACKAGE_NAME_REGEX = Regex("^[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+$")
     private val EXEC_LINE_REGEX = Regex(
         """^\[?EXECUTAR]?\s*:\s*(.+)$""",
         setOf(RegexOption.IGNORE_CASE),
@@ -247,11 +258,18 @@ object AgenticPlanParser {
 
         val parsedX = kv["x"]?.replace(',', '.')?.toFloatOrNull()?.let { if (it > 1f) it / 100f else it }?.coerceIn(0f, 1f)
         val parsedY = kv["y"]?.replace(',', '.')?.toFloatOrNull()?.let { if (it > 1f) it / 100f else it }?.coerceIn(0f, 1f)
+        val explicitPkg = (kv["pkg"] ?: kv["pacote"] ?: kv["package"])
+            ?.trim()
+            ?.takeIf { PACKAGE_NAME_REGEX.matches(it) }
 
         val resolvedLabel = matchedElement?.label ?: rawLabel
         val resolvedX = matchedElement?.bounds?.centerX ?: parsedX
         val resolvedY = matchedElement?.bounds?.centerY ?: parsedY
-        val targetPkg = groundedSnapshot?.packageName
+        val targetPkg = if (actionType == AgentActionType.OPEN_APP) {
+            explicitPkg
+        } else {
+            groundedSnapshot?.packageName
+        }
 
         val (risk, reason) = ActionSafetyGate.classify(
             type = actionType,

@@ -61,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -204,12 +205,13 @@ fun ScreenShareVisionCard(
         }
     }
 
+    val currentIsGenerating by rememberUpdatedState(isGenerating)
+
     LaunchedEffect(
         autoReadingEnabled,
         intervalSeconds,
         snapshot.active,
         sensitiveScreen,
-        isGenerating,
         skipUnchangedFrames,
     ) {
         if (!autoReadingEnabled || intervalSeconds <= 0 || !snapshot.active || sensitiveScreen) {
@@ -222,7 +224,7 @@ fun ScreenShareVisionCard(
             delay(1_000L)
             remaining -= 1
             if (remaining <= 0) {
-                if (!isGenerating) {
+                if (!currentIsGenerating) {
                     captureAndSendScreen(manual = false)
                 }
                 remaining = intervalSeconds

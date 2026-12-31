@@ -67,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import br.com.cue.agentico.core.ModelPrecisionConfig
 import br.com.cue.agentico.core.PrecisionPreset
+import br.com.cue.agentico.core.ReasoningLevel
 import br.com.cue.agentico.core.StudioConsoleEntry
 import br.com.cue.agentico.core.StudioEntryKind
 import br.com.cue.agentico.core.StudioFileItem
@@ -92,12 +93,14 @@ import java.util.Locale
 @Composable
 fun MiniStudioSheet(
     precisionConfig: ModelPrecisionConfig,
+    selectedReasoning: ReasoningLevel,
     consoleEntries: List<StudioConsoleEntry>,
     workspaceFiles: List<StudioFileItem>,
     scratchpad: Map<String, String>,
     reduceMotion: Boolean,
     onDismiss: () -> Unit,
     onApplyPreset: (PrecisionPreset) -> Unit,
+    onSelectReasoning: (ReasoningLevel) -> Unit,
     onUpdatePrecision: ((ModelPrecisionConfig) -> ModelPrecisionConfig) -> Unit,
     onExecuteCommand: (String) -> Unit,
     onClearConsole: () -> Unit,
@@ -347,6 +350,29 @@ fun MiniStudioSheet(
 
                 // === TAB 1: PRECISÃO DO MODELO ===
                 1 -> {
+                    Text(
+                        text = "Pensamento / Raciocínio",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MutedSteel,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        ReasoningLevel.entries.forEach { level ->
+                            FilterChip(
+                                selected = selectedReasoning == level,
+                                onClick = { onSelectReasoning(level) },
+                                label = { Text(level.labelPt) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = CrimsonBright.copy(alpha = 0.28f),
+                                    selectedLabelColor = LuminousWhite,
+                                ),
+                                modifier = Modifier.testTag("studio_reasoning_${level.effortParam}"),
+                            )
+                        }
+                    }
+
                     Text(
                         text = "Perfis rápidos (enviados diretamente à API)",
                         style = MaterialTheme.typography.labelSmall,

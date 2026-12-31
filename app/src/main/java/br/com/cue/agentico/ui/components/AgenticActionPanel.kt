@@ -26,17 +26,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwipeDown
 import androidx.compose.material.icons.rounded.SwipeUp
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -304,7 +308,13 @@ fun AgenticActionSection(
                                 )
                                 Text(
                                     text = buildString {
-                                        append(if (action.groundedInTree) "Aterrado na árvore (${action.targetElementId})" else "Coordenada visual")
+                                        append(
+                                            when {
+                                                action.type.isSystemIntentAction -> "Intent oficial Android"
+                                                action.groundedInTree -> "Aterrado na árvore (${action.targetElementId})"
+                                                else -> "Coordenada visual"
+                                            },
+                                        )
                                         append(" · ${(action.confidence * 100).roundToInt()}%")
                                     },
                                     style = MaterialTheme.typography.labelSmall,
@@ -355,7 +365,7 @@ fun AgenticActionSection(
                             onClick = onApproveExecute,
                             enabled = !sensitiveScreen &&
                                 action.riskLevel != ActionRiskLevel.BLOCKED_SENSITIVE &&
-                                (accessibilityConnected || action.type == AgentActionType.DONE || action.type == AgentActionType.WAIT),
+                                (accessibilityConnected || action.type.isSystemIntentAction || action.type == AgentActionType.DONE || action.type == AgentActionType.WAIT),
                             reduceMotion = reduceMotion,
                             modifier = Modifier.weight(1f),
                             testTag = "agentic_approve_execute_button",
@@ -465,6 +475,10 @@ private fun actionIcon(type: AgentActionType) = when (type) {
     AgentActionType.SCROLL_BACKWARD -> Icons.Rounded.SwipeUp
     AgentActionType.NAVIGATE_BACK -> Icons.AutoMirrored.Rounded.ArrowBack
     AgentActionType.OPEN_HOME -> Icons.Rounded.Home
+    AgentActionType.OPEN_WIFI_SETTINGS -> Icons.Rounded.Wifi
+    AgentActionType.OPEN_BLUETOOTH_SETTINGS -> Icons.Rounded.Bluetooth
+    AgentActionType.OPEN_SETTINGS -> Icons.Rounded.Settings
+    AgentActionType.OPEN_APP -> Icons.AutoMirrored.Rounded.OpenInNew
     AgentActionType.WAIT -> Icons.Rounded.Radar
     AgentActionType.DONE -> Icons.Rounded.CheckCircle
 }

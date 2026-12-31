@@ -303,6 +303,14 @@ class AgentAccessibilityService : AccessibilityService() {
                     ActionExecutionResult.TargetNotFound("Não foi possível abrir a Tela inicial.")
                 }
             }
+            AgentActionType.OPEN_WIFI_SETTINGS,
+            AgentActionType.OPEN_BLUETOOTH_SETTINGS,
+            AgentActionType.OPEN_SETTINGS,
+            AgentActionType.OPEN_APP,
+            -> return ActionExecutionResult.Success(
+                method = "Android Intent",
+                detailPt = "Ação de sistema (${action.type.labelPt}) gerenciada via Intent oficial.",
+            )
             AgentActionType.SCROLL_FORWARD, AgentActionType.SCROLL_BACKWARD -> {
                 val root = rootInActiveWindow
                     ?: return ActionExecutionResult.Unavailable("Janela ativa indisponível.")
@@ -675,16 +683,23 @@ class AgentAccessibilityService : AccessibilityService() {
                 visited++
                 try {
                     if (depth > MAX_DEPTH) return true
-                    if (node.isPassword || isSensitiveInputType(readInputType(node)) || node.isEditable) return true
+                    if (node.isPassword || isSensitiveInputType(readInputType(node))) return true
 
-                    val structuralHints = sequenceOf(
-                        node.viewIdResourceName,
-                        node.className?.toString(),
-                        node.hintText?.toString(),
-                        node.contentDescription?.toString(),
-                        node.text?.toString(),
-                    )
-                    if (structuralHints.filterNotNull().any(::containsSensitiveMarker)) return true
+                    val viewId = node.viewIdResourceName.orEmpty()
+                    val hint = node.hintText?.toString().orEmpty()
+                    val desc = node.contentDescription?.toString().orEmpty()
+                    val text = node.text?.toString().orEmpty()
+
+                    if (node.isEditable) {
+                        val editableSignals = sequenceOf(viewId, hint, desc, text)
+                        if (editableSignals.any(::containsStrictSecretMarker)) return true
+                    } else {
+                        if (viewId.isNotBlank() && containsSensitiveMarker(viewId)) return true
+                        val shortDesc = desc.trim()
+                        if (shortDesc.length in 1..40 && containsStrictSecretMarker(shortDesc)) return true
+                        val shortText = text.trim()
+                        if (shortText.length in 1..40 && containsStrictSecretMarker(shortText)) return true
+                    }
 
                     for (index in 0 until node.childCount) {
                         if (visited + pending.size >= MAX_NODES) return true
@@ -724,6 +739,14 @@ class AgentAccessibilityService : AccessibilityService() {
             .replace('-', ' ')
             .trim()
         return SENSITIVE_MARKERS.any(normalized::contains)
+    }
+
+    private fun containsStrictSecretMarker(value: String): Boolean {
+        val normalized = value.lowercase(Locale.ROOT)
+            .replace('_', ' ')
+            .replace('-', ' ')
+            .trim()
+        return STRICT_SECRET_MARKERS.any(normalized::contains)
     }
 
     private fun looksLikePersonalValue(value: String): Boolean =
@@ -768,6 +791,14 @@ class AgentAccessibilityService : AccessibilityService() {
         private val EMAIL_PATTERN = Regex("[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", RegexOption.IGNORE_CASE)
         private val LONG_NUMBER_PATTERN = Regex("(?<!\\d)(?:\\d[ -]?){7,}(?!\\d)")
         private val PHONE_PATTERN = Regex("(?:\\+?\\d[\\d ().-]{7,}\\d)")
+        private val STRICT_SECRET_MARKERS = listOf(
+            "password", "passcode", "one time", "otp", "2fa", "verification code",
+            "security code", "recovery code", "api key", "access token", "secret key",
+            "credit card", "debit card", "card number", "cvv", "cvc",
+            "senha", "senhas", "codigo de acesso", "código de acesso",
+            "codigo de verificacao", "código de verificação",
+            "cartão", "cartao", "pix", "cpf", "cnpj", "chave de acesso",
+        )
         private val SENSITIVE_MARKERS = listOf(
             "password", "passcode", "one time", "otp", "2fa", "verification code",
             "security code", "recovery code", "api key", "access token", "secret key",
